@@ -344,18 +344,43 @@ service cloud.firestore {
       function validScore(v) {
         return v == null || v == 'P' || (v is int && v >= 0 && v <= 2);
       }
+      function validForce(v) {
+        return v == null || (v is number && v >= 0 && v <= 10000);
+      }
+      function legacyScreen(d) {
+        return d.templateId == 'example-v1' && d.date == screenDate
+          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt'])
+          && d.scores.size() == 9;
+      }
+      function standardScreen(d) {
+        return d.templateId == 'standard-v2' && screenDate == 'standard-v2_' + d.date
+          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit'])
+          && d.keys().hasAll(['preScreen','strength','forceUnit'])
+          && d.scores.size() == 35
+          && d.preScreen is list && d.preScreen.size() == 3 && d.preScreen.hasOnly([null,'yes','no'])
+          && d.strength is list && d.strength.size() == 10
+          && d.forceUnit in ['','N','kgf','lbf']
+          && (d.forceUnit != '' || d.strength.hasOnly([null]))
+          && validForce(d.strength[0])
+          && validForce(d.strength[1])
+          && validForce(d.strength[2])
+          && validForce(d.strength[3])
+          && validForce(d.strength[4])
+          && validForce(d.strength[5])
+          && validForce(d.strength[6])
+          && validForce(d.strength[7])
+          && validForce(d.strength[8])
+          && validForce(d.strength[9]);
+      }
       function validScreen() {
         let d = request.resource.data;
         return canScreen()
-          && screenDate.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
-          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt'])
-          && (!('title' in d) || (d.title is string && d.title.size() <= 120))
           && d.keys().hasAll(['date','templateId','scores','revision','updatedBy','updatedAt'])
-          && d.date == screenDate && d.templateId == 'example-v1'
-          && d.scores is list && d.scores.size() == 9
-          && validScore(d.scores[0]) && validScore(d.scores[1]) && validScore(d.scores[2])
-          && validScore(d.scores[3]) && validScore(d.scores[4]) && validScore(d.scores[5])
-          && validScore(d.scores[6]) && validScore(d.scores[7]) && validScore(d.scores[8])
+          && d.date is string
+          && d.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && (!('title' in d) || (d.title is string && d.title.size() <= 120))
+          && d.scores is list && d.scores.hasOnly([null,0,1,2,'P'])
+          && (legacyScreen(d) || standardScreen(d))
           && d.revision is int && d.revision >= 1
           && d.updatedBy == request.auth.token.email.lower()
           && d.updatedAt == request.time;
