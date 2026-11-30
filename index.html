@@ -2178,6 +2178,11 @@
   .dz-screening-side-label{font:700 10px Inter,sans-serif;color:#A4BDC5;text-align:left;padding-left:4px}
   .dz-screening-force{box-sizing:border-box;width:100%;min-width:0;padding:8px 5px;border:1px solid #44616B;border-radius:3px;color:#EEF7F8;background:#20343D;font:700 12px Inter,sans-serif;color-scheme:dark}
   .dz-screening-force:disabled{opacity:.5}
+  #dz-screening-status{margin:10px 0 12px}
+  #dz-screening-status.dz-screening-error{padding:10px 12px;background:#39252A;border-left:3px solid #F69BA8;border-radius:4px}
+  .dz-screening-key{margin:6px 0 0;font:500 11px/1.5 Inter,sans-serif;color:#B4CDD2}
+  .dz-screening-key summary{color:#70C9D1;cursor:pointer;font-weight:700;line-height:1.5}
+  .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   /* Player creation and session import share one structured, responsive dialog. */
   #session-import-dialog{box-sizing:border-box;max-width:740px;padding:26px;margin:24px auto;border:1px solid #39606B;border-top:3px solid #248E98;border-radius:10px;box-shadow:0 24px 80px #0009}
@@ -2753,8 +2758,9 @@
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
         <p class="dz-screening-help">L/R = left/right. Movement totals update automatically; blank and pain scores are not failures. Pre-screen answers and raw dynamometer measurements are excluded from the movement total. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
-        <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
+        <p class="dz-screening-help">Hover over a test name or open its Scoring key for provisional coaching targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
+        <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
       </section>
       <div class="field-block">
         <div class="field-label">Strength &amp; mobility concerns</div>
