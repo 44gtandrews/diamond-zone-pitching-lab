@@ -272,7 +272,9 @@ async function main(){
   assert.deepEqual(savedRaw.data().measurements,readings);
   assert.equal(savedRaw.data().scores[0],0);
   await denied('parent cannot read raw measurements',getDoc(standardRef(parentA)));
-  await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:4,updatedAt:serverTimestamp()}));
+  const completeReadings=Array.from({length:35},(_,i)=>[16,17,18,19,20,29,30,33,34].includes(i)?null:i===31||i===32?10:40);
+  await success('fully populated movement and strength readings fit rule limits',updateDoc(standardRef(pitching),{revision:4,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp(),measurements:completeReadings,strength:Array(10).fill(25),forceUnit:'lbf'}));
+  await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:5,updatedAt:serverTimestamp()}));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
 
