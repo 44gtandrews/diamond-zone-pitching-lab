@@ -258,6 +258,21 @@ async function main(){
   assert.equal(standardSaved.data().scores[2],'P');
   await success('legacy same-date record can coexist',setDoc(screenRef(pitching),screenData('pitcher@example.test')));
   await denied('standardized record cannot replace legacy ID',setDoc(screenRef(pitching),{...standard,revision:2}));
+  const readings=Array(35).fill(null);readings[0]=40;readings[4]=-5;readings[31]=10;
+  const rawChange={revision:3,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await denied('ordinary coach cannot save raw measurements',updateDoc(standardRef(coach),{...rawChange,updatedBy:'coach@example.test',measurements:readings}));
+  await denied('wrong measurement array length rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:[40]}));
+  await denied('out-of-range degree measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:[181,...Array(34).fill(null)]}));
+  const quality=readings.slice();quality[16]=30;
+  await denied('numeric reading in manual-only quality slot rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:quality}));
+  const textReading=readings.slice();textReading[0]='40';
+  await denied('string measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:textReading}));
+  await success('pitching coach saves raw measurements with manually overridden scores',updateDoc(standardRef(pitching),{...rawChange,measurements:readings}));
+  const savedRaw=await getDoc(standardRef(admin));
+  assert.deepEqual(savedRaw.data().measurements,readings);
+  assert.equal(savedRaw.data().scores[0],0);
+  await denied('parent cannot read raw measurements',getDoc(standardRef(parentA)));
+  await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:4,updatedAt:serverTimestamp()}));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
 
