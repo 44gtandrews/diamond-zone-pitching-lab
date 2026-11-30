@@ -258,6 +258,24 @@ async function main(){
   assert.equal(standardSaved.data().scores[2],'P');
   await success('legacy same-date record can coexist',setDoc(screenRef(pitching),screenData('pitcher@example.test')));
   await denied('standardized record cannot replace legacy ID',setDoc(screenRef(pitching),{...standard,revision:2}));
+  const readings=Array(35).fill(null);readings[0]=40;readings[4]=-5;readings[31]=10;
+  const pack=values=>values.map(v=>v===null?'':String(v)).join(',');
+  const rawChange={revision:3,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await denied('ordinary coach cannot save raw measurements',updateDoc(standardRef(coach),{...rawChange,updatedBy:'coach@example.test',measurements:pack(readings)}));
+  await denied('wrong measurement array length rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:'40'}));
+  await denied('out-of-range degree measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack([181,...Array(34).fill(null)])}));
+  const quality=readings.slice();quality[16]=30;
+  await denied('numeric reading in manual-only quality slot rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack(quality)}));
+  const textReading=readings.slice();textReading[0]='invalid';
+  await denied('string measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack(textReading)}));
+  await success('pitching coach saves raw measurements with manually overridden scores',updateDoc(standardRef(pitching),{...rawChange,measurements:pack(readings)}));
+  const savedRaw=await getDoc(standardRef(admin));
+  assert.equal(savedRaw.data().measurements,pack(readings));
+  assert.equal(savedRaw.data().scores[0],0);
+  await denied('parent cannot read raw measurements',getDoc(standardRef(parentA)));
+  const completeReadings=Array.from({length:35},(_,i)=>[16,17,18,19,20,29,30,33,34].includes(i)?null:i===31||i===32?10:40);
+  await success('fully populated movement and strength readings fit rule limits',updateDoc(standardRef(pitching),{revision:4,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp(),measurements:pack(completeReadings),strength:Array(10).fill(25),forceUnit:'lbf'}));
+  await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:5,updatedAt:serverTimestamp()}));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
 

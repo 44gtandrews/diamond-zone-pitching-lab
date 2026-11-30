@@ -337,12 +337,12 @@ service cloud.firestore {
       function playerExists() {
         return exists(/databases/$(database)/documents/players/$(playerId));
       }
-      function canScreen() {
-        return canWritePitching() && playerExists()
-          && (isAdmin() || get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
+      function screenRole(r) {
+        return r == 'admin' || (r == 'pitching_coach'
+          && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
       }
-      function validScore(v) {
-        return v == null || v == 'P' || (v is int && v >= 0 && v <= 2);
+      function canScreen() {
+        return approved() && playerExists() && screenRole(role());
       }
       function validForce(v) {
         return v == null || (v is number && v >= 0 && v <= 10000);
@@ -352,10 +352,17 @@ service cloud.firestore {
           && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt'])
           && d.scores.size() == 9;
       }
+      // A fixed 35-slot decimal encoding validates all positions in one bounded
+      // regular expression instead of exceeding the 1000-expression rule budget.
+      function validMeasurements(m) {
+        return m is string && m.size() <= 300
+          && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){4}(?:(?:-?(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?))?,){2}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){10},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
+      }
       function standardScreen(d) {
         return d.templateId == 'standard-v2' && screenDate == 'standard-v2_' + d.date
-          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit'])
+          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit','measurements'])
           && d.keys().hasAll(['preScreen','strength','forceUnit'])
+          && (!('measurements' in d) || validMeasurements(d.measurements))
           && d.scores.size() == 35
           && d.preScreen is list && d.preScreen.size() == 3 && d.preScreen.hasOnly([null,'yes','no'])
           && d.strength is list && d.strength.size() == 10
@@ -389,6 +396,7 @@ service cloud.firestore {
       allow create: if validScreen() && request.resource.data.revision == 1;
       allow update: if validScreen()
         && request.resource.data.templateId == resource.data.templateId
+        && (!('measurements' in resource.data) || 'measurements' in request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if isAdmin();
     }
