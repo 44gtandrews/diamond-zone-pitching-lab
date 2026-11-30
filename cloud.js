@@ -24,6 +24,7 @@
     window.DZ_AT_HOME_RESET?.();
     window.DZ_PITCH_COUNTS_RESET?.();
     window.DZ_SCREENING_RESET?.();
+    window.DZ_WEEKLY_DIRECTORY_RESET?.({signOut:true});
     window.DZ_AUTHORIZED=false;
     window.DZ_SESSIONS_DB=null;
     window.DZ_IS_ADMIN=false;
