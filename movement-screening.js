@@ -1,7 +1,8 @@
 /* Private movement-screening prototype. Versioned row order is permanent:
  * example-v1 = Shoulder 1–3, T-Spine 4–6, Hips 7–9.
  * standard-v2 = MS.xlsx (2026-11-30), bilateral measurements ordered L/R.
- * Never reinterpret saved example-v1 scores under a future template.
+ * standard-v3 = 17 mobility tests (66 points), grip force and throwing-hand-specific ER.
+ * Never reinterpret saved scores under a future template.
  */
 (function(){
 'use strict';
