@@ -186,7 +186,9 @@ function formatTotal(t){
  return t.complete?base:base+' · '+t.scored+'/'+t.count+' scored'+(t.pain?' · '+t.pain+' pain':'');
 }
 function paintTotal(el,t){
- el.textContent=formatTotal(t);
+ const main=node('strong','dz-screening-total-points',!t.scored&&!t.pain?'—':t.points+' / '+t.max);
+ const detail=node('span','dz-screening-total-detail',t.complete?'All '+t.count+' scored':t.scored+'/'+t.count+' scored'+(t.pain?' · '+t.pain+' pain':''));
+ el.replaceChildren(main,detail);
  el.dataset.total=t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
  el.title=t.complete?'All tests scored':'Incomplete: blank and pain tests are not counted as failures';
 }
