@@ -1036,7 +1036,7 @@
           const current=await tx.get(target);
           if(current.exists)return;
           tx.set(target,{date:item.data.date,title:item.data.title||'',templateId:item.data.templateId,scores:item.data.scores,revision:1,
-            ...(item.data.templateId==='standard-v2'?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(Array.isArray(item.data.measurements)?{measurements:item.data.measurements}:{})}:{}),
+            ...(item.data.templateId==='standard-v2'?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
             updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
