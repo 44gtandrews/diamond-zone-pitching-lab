@@ -65,12 +65,19 @@ function mobilitySummary(doc,utils){
     preScreenFlags:data.preScreen.filter(v=>v==='yes').length,
     unanswered:data.preScreen.filter(v=>v===null).length};
 }
-async function loadPlayerMobility(db,id,utils,documentId){
-  // One latest document per active player; no collection-group index or public summary.
-  const prefix=utils.STANDARD_ID+'_';
-  const snap=await db.collection('players').doc(id).collection('movementScreens')
-    .orderBy(documentId,'desc').startAt(prefix+'9999-12-31').endAt(prefix+'0000-01-01').limit(1).get({source:'server'});
-  return mobilitySummary(snap.docs[0],utils);
+async function loadPlayerMobility(db,id,utils){
+  // Descending date uses the standard single-field index. Page past any newer
+  // legacy example assessments without reading unrelated players' records.
+  const ref=db.collection('players').doc(id).collection('movementScreens');
+  const ordered=ref.orderBy('date','desc');
+  let cursor=null;
+  while(true){
+    const page=await (cursor?ordered.startAfter(cursor):ordered).limit(8).get({source:'server'});
+    const latest=page.docs.find(doc=>doc.data().templateId===utils.STANDARD_ID);
+    if(latest)return mobilitySummary(latest,utils);
+    if(page.docs.length<8)return mobilitySummary(undefined,utils);
+    cursor=page.docs[page.docs.length-1];
+  }
 }
 const mobilityBand=t=>t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
 const api={recentDays,weekSummary,loadPlayerWeek,mobilityAllowed,mobilitySummary,loadPlayerMobility,mobilityBand};
@@ -222,8 +229,7 @@ function putMobility(row,summary){
 async function loadMobility(token){
   if(!canMobility())return;
   const db=window.DZ_SESSIONS_DB,utils=window.DZ_MOVEMENT_SCREENING;
-  const field=window.firebase?.firestore?.FieldPath?.documentId();
-  if(!db||!utils||!field){status('Mobility screening unavailable. Reload and try again.');return;}
+  if(!db||!utils){status('Mobility screening unavailable. Reload and try again.');return;}
   const list=rows(),pending=list.filter(row=>!state.mobilityCache.has(row.dataset.playerId));
   for(const row of list)putMobility(row,state.mobilityCache.get(row.dataset.playerId));
   if(!pending.length){status('');return;}
@@ -232,7 +238,7 @@ async function loadMobility(token){
   const worker=async()=>{
     while(next<pending.length&&token===state.generation&&state.mode==='mobility'&&canMobility()){
       const row=pending[next++],id=row.dataset.playerId;let result;
-      try{result=await loadPlayerMobility(db,id,utils,field);}
+      try{result=await loadPlayerMobility(db,id,utils);}
       catch(error){console.warn('Unable to load mobility assessment for a player',error);result={error:true};failed++;}
       if(token!==state.generation||state.mode!=='mobility'||!canMobility())return;
       state.mobilityCache.set(id,result);
