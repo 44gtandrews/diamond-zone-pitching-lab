@@ -2168,6 +2168,17 @@
   #dz-screening-status.dz-screening-error{color:#FFB1B1}
   @media(max-width:560px){#dz-screening{padding:12px}.dz-screening-table .dz-screening-label{min-width:108px}.dz-screening-assessment{width:200px;min-width:185px}.dz-screening-table th,.dz-screening-table td{padding:7px}}
 
+  #dz-screening [hidden]{display:none!important}
+  .dz-screening-controls select{padding:9px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:4px;font:600 12px Inter,sans-serif;color-scheme:dark}
+  .dz-screening-table .dz-screening-label{min-width:210px;max-width:260px;white-space:normal;overflow-wrap:anywhere}
+  .dz-screening-table .dz-screening-group .dz-screening-label{white-space:normal;line-height:1.35}
+  .dz-screening-assessment{width:280px;min-width:260px}
+  .dz-screening-pair{display:flex;gap:5px;align-items:end}
+  .dz-screening-side{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+  .dz-screening-side-label{font:700 10px Inter,sans-serif;color:#A4BDC5;text-align:left;padding-left:4px}
+  .dz-screening-force{box-sizing:border-box;width:100%;min-width:0;padding:8px 5px;border:1px solid #44616B;border-radius:3px;color:#EEF7F8;background:#20343D;font:700 12px Inter,sans-serif;color-scheme:dark}
+  .dz-screening-force:disabled{opacity:.5}
+  @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   /* Player creation and session import share one structured, responsive dialog. */
   #session-import-dialog{box-sizing:border-box;max-width:740px;padding:26px;margin:24px auto;border:1px solid #39606B;border-top:3px solid #248E98;border-radius:10px;box-shadow:0 24px 80px #0009}
   #session-import-dialog:has(#session-review[style*="block"]){max-width:1080px}
@@ -2730,17 +2741,18 @@
     <div class="panel" id="panel-strength">
       <section id="dz-screening" hidden aria-label="Private movement screening">
         <div class="dz-screening-head">
-          <div><h2>Movement Screening</h2><p>Example template · name each assessment, score each test and compare progress.</p></div>
+          <div><h2>Movement Screening</h2><p>Standardized movement screen · name each assessment and compare progress.</p></div>
           <span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span>
         </div>
         <div class="dz-screening-controls">
+          <label id="dz-screening-template-wrap" hidden>Template<select id="dz-screening-template"><option value="standard-v2">Standard screening</option><option value="example-v1">Legacy example screenings</option></select></label>
           <label>Assessment date<input type="date" id="dz-screening-date"></label>
           <button type="button" class="dz-screening-action" id="dz-screening-add" disabled>+ New screening</button>
         </div>
         <div class="dz-screening-legend" aria-label="Screening score key">
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
-        <p class="dz-screening-help">Totals update automatically. Blank and pain scores are not failures; incomplete totals show scoring coverage. Placeholder tests are not a validated clinical screening protocol.</p>
+        <p class="dz-screening-help">L/R = left/right. Movement totals update automatically; blank and pain scores are not failures. Pre-screen answers and raw dynamometer measurements are excluded from the movement total. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
         <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
       </section>

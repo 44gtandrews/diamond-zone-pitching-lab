@@ -235,6 +235,32 @@ async function main(){
   await denied('pitching coach cannot delete screening history',deleteDoc(screenRef(pitching)));
   await success('admin may delete screening',deleteDoc(screenRef(admin)));
 
+  // Standardized screen is versioned separately; never relabel legacy scores.
+  const standardRef=db=>doc(db,'players','player-a','movementScreens','standard-v2_2026-11-24');
+  const standard={date:'2026-11-24',title:'Winter screening',templateId:'standard-v2',scores:Array(35).fill(2),
+   preScreen:['no','no',null],strength:[25.5,24,...Array(8).fill(null)],forceUnit:'lbf',
+   revision:1,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await success('pitching coach creates standardized screen',setDoc(standardRef(pitching),standard));
+  await success('admin reads standardized screen',getDoc(standardRef(admin)));
+  await denied('ordinary coach cannot read standardized screen',getDoc(standardRef(coach)));
+  await denied('parent cannot read standardized screen',getDoc(standardRef(parentA)));
+  const change={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await denied('wrong standardized score count rejected',updateDoc(standardRef(pitching),{...change,scores:Array(9).fill(2)}));
+  await denied('invalid last score rejected',updateDoc(standardRef(pitching),{...change,scores:[...Array(34).fill(2),3]}));
+  await denied('invalid pre-screen answer rejected',updateDoc(standardRef(pitching),{...change,preScreen:['yes','maybe',null]}));
+  await denied('invalid force value rejected',updateDoc(standardRef(pitching),{...change,strength:[...Array(9).fill(null),-1]}));
+  await denied('force readings require unit',updateDoc(standardRef(pitching),{...change,forceUnit:''}));
+  await denied('invalid force unit rejected',updateDoc(standardRef(pitching),{...change,forceUnit:'unknown'}));
+  await denied('parent cannot edit standardized screen',updateDoc(standardRef(parentA),{...change,updatedBy:'parent-a@example.test'}));
+  await success('pitching coach updates standardized scores and force data',updateDoc(standardRef(pitching),{...change,scores:[0,1,'P',null,...Array(31).fill(2)],strength:Array(10).fill(null),forceUnit:''}));
+  const standardSaved=await getDoc(standardRef(admin));
+  assert.equal(standardSaved.data().scores.length,35);
+  assert.equal(standardSaved.data().scores[2],'P');
+  await success('legacy same-date record can coexist',setDoc(screenRef(pitching),screenData('pitcher@example.test')));
+  await denied('standardized record cannot replace legacy ID',setDoc(screenRef(pitching),{...standard,revision:2}));
+  await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
+  await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
+
   // Manual profile is an actual empty aggregate, not a fabricated session.
   const manualProfile=(id,code,email)=>({id,publicId:code,name:'New Sample Player',ageNum:14,ageLabel:'14U',affiliation:'internal',
    sessions:0,dataType:'aggregate',summaryOnly:false,throwingHand:null,discardedUndefined:0,pitches:[],importHistory:[],
