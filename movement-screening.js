@@ -12,6 +12,36 @@ const STANDARD_ID='standard-v2';
 const PRE_SCREEN=['Pain now or with recent throwing?','Unusual fatigue / not recovered?','Recent injury / active restriction?'];
 const STRENGTH=['Shoulder IR — arm at side','Shoulder ER — arm at side','Scaption — thumb up (90°)','Middle trap — prone T (optional)','Lower trap — prone Y (optional)'];
 const FORCE_UNITS=['','N','kgf','lbf'];
+// Proposed DZ coaching rubric: reference targets, not validated injury/clearance thresholds.
+const GUIDE={
+  "90/90 shoulder IR": "2: ≥40° with stable scapula and no concerning loss of total rotational arc. 1: 30–<40° or restricted versus baseline; consider throwing adaptation. 0: <30° or marked restriction after clinician review. Do not force symmetry; assess IR + ER together. These are provisional coaching targets.",
+  "90/90 shoulder ER": "2: ≥90° controlled, pain-free, stable scapula. 1: 75–<90° or mild compensation. 0: <75° or marked restriction. More ER is not necessarily better; compare total arc, control and athlete baseline.",
+  "Horizontal adduction": "Supine, shoulder at 90° flexion, stabilize scapula; measure across body from vertical. 2: ≥15° without scapular movement; 1: 0–<15°; 0: unable to reach vertical. Compare sides and baseline; technique affects the angle.",
+  "Overhead flexion": "2: ≥170° with ribs down; 1: 150–<170° or mild rib flare; 0: <150° or major compensation. Stop before lumbar extension substitutes for shoulder motion.",
+  "Elbow extension deficit": "From straight (0°), measure degrees short of extension. 2: ≤5° deficit; 1: >5–10°; 0: >10°. Do not force hyperextension. Consider established throwing-arm baseline.",
+  "Forearm pronation": "Elbow at side, 90° flexed, start thumb up. 2: ≥75°; 1: 60–<75°; 0: <60°. No shoulder rotation.",
+  "Forearm supination": "Elbow at side, 90° flexed, start thumb up. 2: ≥80°; 1: 65–<80°; 0: <65°. No shoulder rotation.",
+  "Seated trunk rotation": "Sit with hips/knees at 90°, bar across front of chest, pelvis fixed. 2: ≥45°; 1: 30–<45°; 0: <30°. Measure relative to neutral without leaning.",
+  "Seated thoracic extension (single score)": "2: smooth visible upper/mid-back extension with pelvis and ribs controlled. 1: limited motion or mild lumbar compensation corrected by cue. 0: minimal/no thoracic motion or major persistent compensation.",
+  "Seated lateral flexion": "2: clear controlled side bend without rotation or pelvic lift. 1: noticeably reduced motion or mild correctable compensation. 0: minimal motion or major persistent compensation. Compare sides; use same setup each time.",
+  "Wall angels (5 reps)": "2: 5 controlled reps, ribs down, no shoulder shrug or major loss of contact. 1: completes 5 with mild correctable compensation or reduced range. 0: cannot complete 5 with controlled motion or major persistent compensation. Do not force wall contact.",
+  "Seated hip IR": "Hip and knee at 90°, pelvis still. 2: ≥30°; 1: 20–<30°; 0: <20°. Consider individual hip anatomy and side differences; never force end range.",
+  "Seated hip ER": "Hip and knee at 90°, pelvis still. 2: ≥40°; 1: 25–<40°; 0: <25°. Do not substitute pelvic rotation.",
+  "Prone hip extension": "Knee straight, pelvis stabilized. 2: ≥15°; 1: 5–<15°; 0: <5° or major lumbar extension. Avoid anterior pelvic tilt.",
+  "Supine hip flexion": "Knee bent, opposite leg stays down, stop before pelvis rolls. 2: ≥120°; 1: 100–<120°; 0: <100°. Do not force end range.",
+  "Side lunge (3 reps/side)": "2: all 3 reps controlled, loaded heel stays down, knee tracks over foot, pelvis/trunk controlled. 1: completes with mild correctable compensation or reduced depth. 0: cannot complete safely without major compensation or balance loss.",
+  "Knee-to-wall dorsiflexion": "Measure toe-to-wall distance at maximum heel-down knee contact, knee over toes. 2: ≥10 cm; 1: 5–<10 cm; 0: <5 cm. Record both sides with identical setup.",
+  "Single-leg squat (3 reps/side)": "2: 3 controlled reps to agreed shallow depth (~45° knee flexion), heel down, knee tracks over foot, pelvis level and trunk controlled. 1: 3 reps with mild correctable deviation or reduced depth. 0: unable to complete safely at agreed depth or major persistent deviation/balance loss.",
+  "Pain now or with recent throwing?": "No: continue only if otherwise appropriate. Yes: flag, stop painful testing and obtain qualified clinical guidance before proceeding.",
+  "Unusual fatigue / not recovered?": "No: proceed if otherwise appropriate. Yes: consider postponing or modifying testing; fatigued results may not represent baseline.",
+  "Recent injury / active restriction?": "No: proceed if otherwise appropriate. Yes: confirm restrictions and clearance with the appropriate clinician before testing.",
+  "Shoulder IR — arm at side": "Raw force only. Same arm position, device placement, lever arm and unit on both sides and each reassessment. Compare to individual baseline and body mass; no universal youth pass cutoff.",
+  "Shoulder ER — arm at side": "Raw force only. Standardize position and wrist placement; compare to same-side IR and baseline. ER/IR ratio is descriptive, not a clearance threshold.",
+  "Scaption — thumb up (90°)": "Raw force only. Standardize scaption angle and lever arm, use the same unit and compare longitudinally; no universal youth pass cutoff.",
+  "Middle trap — prone T (optional)": "Raw force only. Standardize prone T arm angle, wrist position and trunk control. Compare to baseline; no universal youth pass cutoff.",
+  "Lower trap — prone Y (optional)": "Raw force only. Standardize prone Y angle, wrist position and trunk control. Compare to baseline; no universal youth pass cutoff."
+};
+const guideFor=name=>Object.prototype.hasOwnProperty.call(GUIDE,name)?GUIDE[name]:null;
 const sourceGroups=[
  {name:'Shoulder / Scapula',tests:['90/90 shoulder IR','90/90 shoulder ER','Horizontal adduction','Overhead flexion']},
  {name:'Elbow / Forearm',tests:['Elbow extension deficit','Forearm pronation','Forearm supination']},
@@ -62,7 +92,7 @@ function validRecord(d,id){
   &&validScores(d.scores,d.templateId)&&(!Object.prototype.hasOwnProperty.call(d,'title')||validTitle(d.title))&&Number.isInteger(d.revision)&&d.revision>=1
   &&(d.templateId!==STANDARD_ID||validPreScreen(d.preScreen)&&validStrength(d.strength,d.forceUnit));
 }
-const api={TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -83,6 +113,10 @@ function node(tag,cls,text){
  return el;
 }
 function message(text,error=false){status.textContent=text;status.classList.toggle('dz-screening-error',error);}
+function revealColumn(date){
+ const field=Array.from(list.querySelectorAll('.dz-screening-title')).find(el=>el.dataset.date===date);
+ if(field){field.scrollIntoView({block:'nearest',inline:'center'});field.focus({preventScroll:true});}
+}
 function reset(){
  state={id:null,loaded:false,loading:false,columns:[],templateId:STANDARD_ID,generation:state.generation+1};
  templatePicker.value=STANDARD_ID;templateWrap.hidden=true;
@@ -123,7 +157,7 @@ function render(){
  for(const [index,col] of columns.entries()){
   const th=node('th','dz-screening-assessment');th.scope='col';
   const titleInput=node('input','dz-screening-title');
-  titleInput.type='text';titleInput.maxLength=120;titleInput.value=col.title||'';
+  titleInput.type='text';titleInput.dataset.date=col.date;titleInput.maxLength=120;titleInput.value=col.title||'';
   titleInput.placeholder=index===0?'Initial screening':'Reassessment '+index;
   titleInput.setAttribute('aria-label','Screening title for '+col.date);
   titleInput.disabled=col.saving;
@@ -155,7 +189,15 @@ function render(){
   th.scope='row';tr.append(th);for(const cell of colCells)tr.append(node('td'));tbody.append(tr);
  }
  function rowWithLabel(name){
-  const tr=node('tr'),th=node('th','dz-screening-label',name);th.scope='row';tr.append(th);return tr;
+  const tr=node('tr'),th=node('th','dz-screening-label',name);th.scope='row';
+  const guide=standard?guideFor(name):null;
+  if(guide){
+   th.title=guide;
+   const info=node('details','dz-screening-key');
+   const summary=node('summary','','Scoring key');summary.setAttribute('aria-label','Scoring key for '+name);
+   info.append(summary,node('p','',guide));th.append(info);
+  }
+  tr.append(th);return tr;
  }
  function selectChoices(options,value,aria,disabled){
   const select=node('select','dz-screening-score');
@@ -308,8 +350,8 @@ addButton.addEventListener('click',()=>{
  if(!permitted()||!state.loaded||state.templateId!==STANDARD_ID)return;
  const date=dateInput.value;
  if(!validDate(date)){message('Choose a valid screening date.',true);return;}
- if(state.columns.some(c=>c.date===date&&c.templateId===STANDARD_ID)){message('A screening column already exists for '+date+'.');return;}
- state.columns.push({...blank(date,STANDARD_ID),dirty:false,saving:false});render();message('Added '+date+'. Enter a title and scores, then save the column.');
+ if(state.columns.some(c=>c.date===date&&c.templateId===STANDARD_ID)){message('A screening already exists for '+date+'. Use this column, or choose a different assessment date to add another.',true);revealColumn(date);return;}
+ state.columns.push({...blank(date,STANDARD_ID),dirty:false,saving:false});render();message('Added '+date+'. Enter a title and scores, then save the column.');revealColumn(date);
 });
 window.DZ_SCREENING_RESET=reset;
 window.DZ_SCREENING_ON_PLAYER=onPlayer;
