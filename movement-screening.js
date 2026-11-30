@@ -79,7 +79,7 @@ const ROM_RUBRIC={
 const measurementRubric=name=>Object.prototype.hasOwnProperty.call(ROM_RUBRIC,name)?ROM_RUBRIC[name]:null;
 const MEASUREMENT_SLOTS=STANDARD_GROUPS.flatMap(g=>g.tests.flatMap(t=>Array(t.count).fill(measurementRubric(t.name))));
 function validMeasurement(value,rubric){
- return value===null||!!rubric&&typeof value==='number'&&Number.isFinite(value)&&value>=rubric.min&&value<=rubric.max;
+ return value===null||!!rubric&&typeof value==='number'&&Number.isFinite(value)&&value>=rubric.min&&value<=rubric.max&&Number(value.toFixed(2))===value;
 }
 function suggestedScore(value,rubric){
  if(value===null||!rubric||!validMeasurement(value,rubric))return null;
@@ -87,6 +87,19 @@ function suggestedScore(value,rubric){
 }
 function validMeasurements(values){
  return Array.isArray(values)&&values.length===STANDARD_COUNT&&MEASUREMENT_SLOTS.every((r,i)=>validMeasurement(values[i],r));
+}
+// Compact bounded decimal encoding avoids Firestore's 1000-expression rule limit.
+// Blank slots are empty tokens; the decoded values are numbers or null.
+function encodeMeasurements(values){
+ if(!validMeasurements(values))throw Error('Invalid measurement values');
+ return values.map(v=>v===null?'':String(v)).join(',');
+}
+function decodeMeasurements(raw){
+ if(typeof raw!=='string'||raw.length>300)return null;
+ const tokens=raw.split(',');
+ if(tokens.length!==STANDARD_COUNT||tokens.some(v=>v!==''&&!/^-?(?:0|[1-9][0-9]*)(?:[.][0-9]{1,2})?$/.test(v)))return null;
+ const values=tokens.map(v=>v===''?null:Number(v));
+ return validMeasurements(values)?values:null;
 }
 // Preserve an intentional manual override on later measurement edits, including pain.
 // Entering the first measurement defaults to the numeric score unless pain was marked.
@@ -125,9 +138,9 @@ function totals(scores,start,count){
 function validRecord(d,id){
  return !!d&&[TEMPLATE_ID,STANDARD_ID].includes(d.templateId)&&validDate(d.date)&&id===documentId(d.date,d.templateId)
   &&validScores(d.scores,d.templateId)&&(!Object.prototype.hasOwnProperty.call(d,'title')||validTitle(d.title))&&Number.isInteger(d.revision)&&d.revision>=1
-  &&(d.templateId!==STANDARD_ID||validPreScreen(d.preScreen)&&validStrength(d.strength,d.forceUnit)&&(!Object.prototype.hasOwnProperty.call(d,'measurements')||validMeasurements(d.measurements)));
+  &&(d.templateId!==STANDARD_ID||validPreScreen(d.preScreen)&&validStrength(d.strength,d.forceUnit)&&(!Object.prototype.hasOwnProperty.call(d,'measurements')||decodeMeasurements(d.measurements)!==null));
 }
-const api={measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -275,7 +288,7 @@ function render(){
      const updateTotals=()=>{for(const entry of cell.totals)paintTotal(entry.el,totals(cell.col.scores,entry.start,entry.count));};
      if(rubric){
       const measure=node('input','dz-screening-force dz-screening-measurement');
-      measure.type='number';measure.step='any';measure.min=String(rubric.min);measure.max=String(rubric.max);measure.inputMode='decimal';
+      measure.type='number';measure.step='0.01';measure.min=String(rubric.min);measure.max=String(rubric.max);measure.inputMode='decimal';
       measure.placeholder='Value ('+rubric.unit+')';measure.setAttribute('aria-label',test.name+' '+side+' measurement in '+rubric.unit+' on '+cell.col.date);
       measure.value=cell.col.measurements[rowIndex]===null?'':String(cell.col.measurements[rowIndex]);
       measure.disabled=cell.col.saving;
@@ -291,7 +304,7 @@ function render(){
        if(!permitted()||cell.col.saving)return;
        const value=measure.value===''&&!measure.validity.badInput?null:measure.valueAsNumber;
        if(!validMeasurement(value,rubric)){
-        measure.value=cell.col.measurements[rowIndex]??'';message('Enter a valid '+rubric.unit+' measurement for '+test.name+'.',true);return;
+        measure.value=cell.col.measurements[rowIndex]??'';message('Enter a valid '+rubric.unit+' measurement (up to two decimal places) for '+test.name+'.',true);return;
        }
        const score=scoreAfterMeasurement(cell.col.measurements[rowIndex],cell.col.scores[rowIndex],value,rubric);
        cell.col.measurements[rowIndex]=value;cell.col.scores[rowIndex]=score;
@@ -383,7 +396,7 @@ async function open(id){
   const columns=[];
   snap.forEach(doc=>{
    const data=doc.data();
-   if(validRecord(data,doc.id))columns.push({...data,title:data.title||'',scores:data.scores.slice(),...(data.templateId===STANDARD_ID?{measurements:data.measurements?.slice()||Array(STANDARD_COUNT).fill(null)}:{}),dirty:false,saving:false});
+   if(validRecord(data,doc.id))columns.push({...data,title:data.title||'',scores:data.scores.slice(),...(data.templateId===STANDARD_ID?{measurements:decodeMeasurements(data.measurements)||Array(STANDARD_COUNT).fill(null)}:{}),dirty:false,saving:false});
    else throw Error('Unexpected screening template or invalid saved record. Contact an administrator.');
   });
   state.columns=columns;
@@ -408,7 +421,7 @@ async function saveColumn(col){
    const snap=await tx.get(target);
    if((snap.exists?snap.data().revision:0)!==previous)throw Error('This screening changed in another session. Reopen the player to reload before saving.');
    tx.set(target,{date:col.date,title,templateId:col.templateId,scores,revision:previous+1,
-    ...(col.templateId===STANDARD_ID?{preScreen:col.preScreen.slice(),strength:col.strength.slice(),forceUnit:col.forceUnit,measurements:col.measurements.slice()}:{}),
+    ...(col.templateId===STANDARD_ID?{preScreen:col.preScreen.slice(),strength:col.strength.slice(),forceUnit:col.forceUnit,measurements:encodeMeasurements(col.measurements)}:{}),
     updatedBy:email.toLowerCase(),updatedAt:window.firebase.firestore.FieldValue.serverTimestamp()});
   });
   if(!current(id,gen))return;
