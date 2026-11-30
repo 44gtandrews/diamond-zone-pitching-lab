@@ -337,12 +337,12 @@ service cloud.firestore {
       function playerExists() {
         return exists(/databases/$(database)/documents/players/$(playerId));
       }
-      function canScreen() {
-        return canWritePitching() && playerExists()
-          && (isAdmin() || get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
+      function screenRole(r) {
+        return r == 'admin' || (r == 'pitching_coach'
+          && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
       }
-      function validScore(v) {
-        return v == null || v == 'P' || (v is int && v >= 0 && v <= 2);
+      function canScreen() {
+        return approved() && playerExists() && screenRole(role());
       }
       function validForce(v) {
         return v == null || (v is number && v >= 0 && v <= 10000);
