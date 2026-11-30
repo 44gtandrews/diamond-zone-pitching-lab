@@ -8,7 +8,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {initializeTestEnvironment,assertFails,assertSucceeds}=
   require('@firebase/rules-unit-testing');
-const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch,query,orderBy,documentId,startAt,endAt,limit}=
+const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch,query,orderBy,startAfter,limit}=
   require('firebase/firestore');
 
 const PROJECT_ID='demo-diamond-zone-security';
@@ -279,17 +279,23 @@ async function main(){
   // Directory reads only the latest standardized document by assessment date.
   const latestRef=db=>doc(db,'players','player-a','movementScreens','standard-v2_2026-11-30');
   await success('pitching coach saves more recent standardized assessment',setDoc(latestRef(pitching),{...standard,date:'2026-11-30',scores:Array(35).fill(1),updatedAt:serverTimestamp()}));
-  const latestQuery=(db,id='player-a')=>query(collection(db,'players',id,'movementScreens'),orderBy(documentId(),'desc'),startAt('standard-v2_9999-12-31'),endAt('standard-v2_0000-01-01'),limit(1));
+  const newerLegacy=db=>doc(db,'players','player-a','movementScreens','2026-12-01');
+  await success('newer example screen does not replace standardized result',setDoc(newerLegacy(pitching),{...screenData('pitcher@example.test'),date:'2026-12-01'}));
+  const latestQuery=(db,id='player-a')=>query(collection(db,'players',id,'movementScreens'),orderBy('date','desc'),limit(8));
   for(const [label,db] of [['admin',admin],['pitching coach',pitching]]){
    const snap=await assertSucceeds(getDocs(latestQuery(db)));
-   assert.equal(snap.size,1);
-   assert.equal(snap.docs[0].id,'standard-v2_2026-11-30');
-   assert.equal(snap.docs[0].data().scores.reduce((sum,v)=>sum+v,0),35);
+   assert.equal(snap.docs[0].id,'2026-12-01');
+   const newest=snap.docs.find(d=>d.data().templateId==='standard-v2');
+   assert.equal(newest.id,'standard-v2_2026-11-30');
+   assert.equal(newest.data().scores.reduce((sum,v)=>sum+v,0),35);
+   const next=await assertSucceeds(getDocs(query(collection(db,'players','player-a','movementScreens'),orderBy('date','desc'),startAfter(snap.docs[0]),limit(8))));
+   assert.equal(next.docs[0].id,'standard-v2_2026-11-30');
    cases++;console.log('PASS allow: '+label+' reads latest standardized screening');
   }
   for(const [label,db] of [['ordinary coach',coach],['assigned parent',parentA],['other parent',parentB],['pending user',pending],['unverified user',unverified],['anonymous',anonymous]]){
    await denied(label+' cannot query private mobility directory',getDocs(latestQuery(db)));
   }
+  await success('admin deletes newer legacy fixture',deleteDoc(newerLegacy(admin)));
   await success('admin deletes latest test screening',deleteDoc(latestRef(admin)));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
