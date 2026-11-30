@@ -8,7 +8,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {initializeTestEnvironment,assertFails,assertSucceeds}=
   require('@firebase/rules-unit-testing');
-const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch}=
+const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch,query,orderBy,documentId,startAt,endAt,limit}=
   require('firebase/firestore');
 
 const PROJECT_ID='demo-diamond-zone-security';
@@ -276,6 +276,21 @@ async function main(){
   const completeReadings=Array.from({length:35},(_,i)=>[16,17,18,19,20,29,30,33,34].includes(i)?null:i===31||i===32?10:40);
   await success('fully populated movement and strength readings fit rule limits',updateDoc(standardRef(pitching),{revision:4,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp(),measurements:pack(completeReadings),strength:Array(10).fill(25),forceUnit:'lbf'}));
   await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:5,updatedAt:serverTimestamp()}));
+  // Directory reads only the latest standardized document by assessment date.
+  const latestRef=db=>doc(db,'players','player-a','movementScreens','standard-v2_2026-11-30');
+  await success('pitching coach saves more recent standardized assessment',setDoc(latestRef(pitching),{...standard,date:'2026-11-30',scores:Array(35).fill(1),updatedAt:serverTimestamp()}));
+  const latestQuery=(db,id='player-a')=>query(collection(db,'players',id,'movementScreens'),orderBy(documentId(),'desc'),startAt('standard-v2_9999-12-31'),endAt('standard-v2_0000-01-01'),limit(1));
+  for(const [label,db] of [['admin',admin],['pitching coach',pitching]]){
+   const snap=await assertSucceeds(getDocs(latestQuery(db)));
+   assert.equal(snap.size,1);
+   assert.equal(snap.docs[0].id,'standard-v2_2026-11-30');
+   assert.equal(snap.docs[0].data().scores.reduce((sum,v)=>sum+v,0),35);
+   cases++;console.log('PASS allow: '+label+' reads latest standardized screening');
+  }
+  for(const [label,db] of [['ordinary coach',coach],['assigned parent',parentA],['other parent',parentB],['pending user',pending],['unverified user',unverified],['anonymous',anonymous]]){
+   await denied(label+' cannot query private mobility directory',getDocs(latestQuery(db)));
+  }
+  await success('admin deletes latest test screening',deleteDoc(latestRef(admin)));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
 
