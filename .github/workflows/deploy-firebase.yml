@@ -43,6 +43,7 @@ jobs:
           node tests/pitch-counts-smoke.test.js
           node tests/trackman-pitch-count-calendar-smoke.test.js
           node tests/directory-weekly-counts-smoke.test.js
+          node tests/directory-mobility-smoke.test.js
           node tests/pitch-count-session-type-and-mobile-kpis-smoke.test.js
           node tests/branding-smoke.test.js
           node tests/header-opacity-fade-smoke.test.js

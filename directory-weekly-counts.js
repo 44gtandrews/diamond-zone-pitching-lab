@@ -52,40 +52,72 @@ async function loadPlayerWeek(db,id,days,utils){
   manualSnapshot.forEach(doc=>manual.push({id:doc.id,data:doc.data()}));
   return weekSummary(days,sessions,manual,utils);
 }
-const api={recentDays,weekSummary,loadPlayerWeek};
+// The directory uses the same scoring and completeness semantics as the private sheet.
+const mobilityAllowed=role=>role==='admin'||role==='pitching_coach';
+const mobilityLabels=['Shoulder','Elbow','T-Spine','Hips','Ankle','Lumbopelvic'];
+function mobilitySummary(doc,utils){
+  if(!doc)return {notScreened:true};
+  const data=doc.data();
+  if(data.templateId!==utils.STANDARD_ID||!utils.validRecord(data,doc.id))throw Error('Invalid standardized assessment');
+  return {date:data.date,title:data.title||'',groups:utils.STANDARD_GROUPS.map((g,i)=>({
+    name:g.name,label:mobilityLabels[i],...utils.totals(data.scores,g.start,g.count)
+  })),overall:utils.totals(data.scores,0,utils.STANDARD_COUNT),
+    preScreenFlags:data.preScreen.filter(v=>v==='yes').length,
+    unanswered:data.preScreen.filter(v=>v===null).length};
+}
+async function loadPlayerMobility(db,id,utils){
+  // Descending date uses the standard single-field index. Page past any newer
+  // legacy example assessments without reading unrelated players' records.
+  const ref=db.collection('players').doc(id).collection('movementScreens');
+  const ordered=ref.orderBy('date','desc');
+  let cursor=null;
+  while(true){
+    const page=await (cursor?ordered.startAfter(cursor):ordered).limit(8).get({source:'server'});
+    const latest=page.docs.find(doc=>doc.data().templateId===utils.STANDARD_ID);
+    if(latest)return mobilitySummary(latest,utils);
+    if(page.docs.length<8)return mobilitySummary(undefined,utils);
+    cursor=page.docs[page.docs.length-1];
+  }
+}
+const mobilityBand=t=>t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
+const api={recentDays,weekSummary,loadPlayerWeek,mobilityAllowed,mobilitySummary,loadPlayerMobility,mobilityBand};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 
 const $=id=>document.getElementById(id);
 const arsenalBtn=$('dz-directory-arsenal-view');
-const weeklyBtn=$('dz-directory-weekly-view');
-if(!arsenalBtn||!weeklyBtn)return;
-const state={mode:'arsenal',generation:0,arsenal:new Map(),cache:new Map(),weekKey:null};
+const weeklyBtn=$('dz-directory-weekly-view'),mobilityBtn=$('dz-directory-mobility-view');
+if(!arsenalBtn||!weeklyBtn||!mobilityBtn)return;
+const state={mode:'arsenal',generation:0,arsenal:new Map(),cache:new Map(),mobilityCache:new Map(),weekKey:null};
 const rows=()=>Array.from(document.querySelectorAll('#dz-roster-results a.player-row[data-player-id]'));
 const isStaff=()=>window.DZ_AUTHORIZED===true&&['admin','pitching_coach','coach'].includes(window.DZ_ROLE);
+const canMobility=()=>window.DZ_AUTHORIZED===true&&mobilityAllowed(window.DZ_ROLE);
 const esc=str=>String(str??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
 function status(t){
   const el=$('dz-weekly-status');
   el.hidden=!t;el.textContent=t;
 }
 function updateControls(days){
-  const weekly=state.mode==='weekly';
-  arsenalBtn.classList.toggle('active',!weekly);weeklyBtn.classList.toggle('active',weekly);
-  arsenalBtn.setAttribute('aria-pressed',String(!weekly));
-  weeklyBtn.setAttribute('aria-pressed',String(weekly));
-  $('dz-directory-order-text').textContent=weekly
+  const weekly=state.mode==='weekly',mobility=state.mode==='mobility'&&canMobility();
+  mobilityBtn.hidden=!canMobility();
+  for(const [btn,active] of [[arsenalBtn,!weekly&&!mobility],[weeklyBtn,weekly],[mobilityBtn,mobility]]){
+    btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
+  }
+  $('dz-directory-order-text').textContent=mobility?'Latest saved standardized mobility assessment':weekly
     ?'Daily pitches · '+days[0].date+' to '+days[6].date
     :'Pitches ranked by usage · Grades relative to age';
   $('dz-weekly-legend').hidden=!weekly;
-  $('dz-scouting-key').hidden=weekly;
-  $('dz-directory-footnote').textContent=weekly
-    ?'Last seven calendar days, including today. Dated TrackMan sessions are summed by day; manual calendar corrections take priority. — means no recorded pitches, not necessarily a rest day.'
+  $('dz-mobility-legend').hidden=!mobility;
+  $('dz-scouting-key').hidden=weekly||mobility;
+  $('dz-directory-footnote').textContent=mobility
+    ?'Latest saved standardized assessment per player, by assessment date. Incomplete scores show coverage; pain and pre-screen flags need review. Select a player to open the profile.'
+    :weekly?'Last seven calendar days, including today. Dated TrackMan sessions are summed by day; manual calendar corrections take priority. — means no recorded pitches, not necessarily a rest day.'
     :'Scouting grades are saved by coaches, relative to each pitcher’s age group. Select a pitcher to open the full profile.';
   $('dz-directory-week-range').textContent=days[0].label+' – '+days[6].label;
-  $('dz-scroll-scale').textContent=weekly?'Workload key ↗':'20–80 scale ↗';
+  $('dz-scroll-scale').textContent=mobility?'Mobility key ↗':weekly?'Workload key ↗':'20–80 scale ↗';
   document.querySelectorAll('#dz-roster-results .dz-roster-columns').forEach(head=>{
     const columns=head.children;
-    if(columns.length>1)columns[1].textContent=weekly
+    if(columns.length>1)columns[1].textContent=mobility?'Latest mobility screening · body-area totals':weekly
       ?'Last 7 days · Daily pitches + total':'Pitch arsenal · ranked by usage';
   });
 }
@@ -125,6 +157,7 @@ function renderWeek(summary,days){
 function putRow(row,summary,days){
   const el=row?.querySelector('.dz-pitch-usage');
   if(!el)return;
+  el.classList.remove('dz-mobility-data');
   el.classList.add('dz-week-data');
   el.innerHTML=renderWeek(summary,days);
   el.setAttribute('aria-label','Seven-day pitch counts, '+days[0].date+' through '+days[6].date);
@@ -159,31 +192,101 @@ async function loadWeek(days,token){
   };
   await Promise.all(Array.from({length:Math.min(6,pending.length)},()=>worker()));
 }
+function mobilityCell(t,overall=false){
+  const cell=document.createElement('span');
+  cell.className='dz-mobility-cell'+(overall?' dz-mobility-total':'');
+  cell.dataset.total=mobilityBand(t);
+  const name=document.createElement('small');name.textContent=overall?'Overall':t.label;
+  const score=document.createElement('strong');score.textContent=!t.scored&&!t.pain?'—':t.points+'/'+t.max;
+  const detail=document.createElement('small');
+  detail.textContent=t.pain?t.pain+' pain · '+t.scored+'/'+t.count:t.complete?'Complete':t.scored+'/'+t.count+' scored';
+  cell.title=(overall?'Overall':t.name)+' · '+detail.textContent;
+  cell.append(name,score,detail);return cell;
+}
+function putMobility(row,summary){
+  if(!canMobility())return;
+  const el=row?.querySelector('.dz-pitch-usage');if(!el)return;
+  el.classList.remove('dz-week-data');el.classList.add('dz-mobility-data');el.replaceChildren();
+  el.setAttribute('aria-label','Latest saved mobility screening');
+  if(!summary||summary.error||summary.notScreened){
+    const placeholder=document.createElement('div');placeholder.className='dz-week-placeholder';
+    placeholder.textContent=!summary?'Loading mobility screening…':summary.error?'Screening unavailable · switch views to retry':'Not screened';
+    el.append(placeholder);return;
+  }
+  const meta=document.createElement('div');meta.className='dz-mobility-meta';
+  const date=document.createElement('span');date.textContent=summary.date+(summary.title?' · '+summary.title:'');meta.append(date);
+  const flags=document.createElement('span');flags.className='dz-mobility-flags';
+  const notes=[];
+  if(summary.overall.pain)notes.push(summary.overall.pain+' pain flag'+(summary.overall.pain===1?'':'s'));
+  if(summary.preScreenFlags)notes.push(summary.preScreenFlags+' pre-screen flag'+(summary.preScreenFlags===1?'':'s'));
+  if(summary.unanswered)notes.push(summary.unanswered+' pre-screen unanswered');
+  if(!summary.overall.complete)notes.push('Incomplete');
+  flags.textContent=notes.join(' · ');if(notes.length)meta.append(flags);
+  const grid=document.createElement('div');grid.className='dz-mobility-grid';
+  for(const group of summary.groups)grid.append(mobilityCell(group));
+  grid.append(mobilityCell(summary.overall,true));el.append(meta,grid);
+}
+async function loadMobility(token){
+  if(!canMobility())return;
+  const db=window.DZ_SESSIONS_DB,utils=window.DZ_MOVEMENT_SCREENING;
+  if(!db||!utils){status('Mobility screening unavailable. Reload and try again.');return;}
+  const list=rows(),pending=list.filter(row=>!state.mobilityCache.has(row.dataset.playerId));
+  for(const row of list)putMobility(row,state.mobilityCache.get(row.dataset.playerId));
+  if(!pending.length){status('');return;}
+  let next=0,done=0,failed=0;
+  status('Loading mobility screenings · 0 / '+pending.length+' players');
+  const worker=async()=>{
+    while(next<pending.length&&token===state.generation&&state.mode==='mobility'&&canMobility()){
+      const row=pending[next++],id=row.dataset.playerId;let result;
+      try{result=await loadPlayerMobility(db,id,utils);}
+      catch(error){console.warn('Unable to load mobility assessment for a player',error);result={error:true};failed++;}
+      if(token!==state.generation||state.mode!=='mobility'||!canMobility())return;
+      state.mobilityCache.set(id,result);
+      if(row.isConnected)putMobility(row,result);
+      done++;
+      status(done<pending.length?'Loading mobility screenings · '+done+' / '+pending.length+' players':failed?failed+' player'+(failed===1?'':'s')+' unavailable · Switch views to retry':'');
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(6,pending.length)},()=>worker()));
+}
+function clearSpecialRows(){
+  restoreArsenal();
+  document.querySelectorAll('#dz-roster-results .dz-pitch-usage').forEach(el=>{
+    // Fail closed if a stale row has no matching saved arsenal.
+    if(el.classList.contains('dz-mobility-data')&&!state.arsenal.has(el.closest('[data-player-id]')?.dataset.playerId))el.replaceChildren();
+    el.classList.remove('dz-week-data','dz-mobility-data');
+  });
+}
 function display(mode,{fresh=false}={}){
   if(!isStaff())return;
-  state.mode=mode==='weekly'?'weekly':'arsenal';
+  state.mode=mode==='mobility'&&canMobility()?'mobility':mode==='weekly'?'weekly':'arsenal';
   const days=recentDays(),stamp=days[6].date;
   const token=++state.generation;
   if(stamp!==state.weekKey||fresh){state.cache.clear();state.weekKey=stamp;}
+  if(fresh||!canMobility())state.mobilityCache.clear();
+  clearSpecialRows();
   updateControls(days);
-  if(state.mode==='arsenal'){
-    restoreArsenal();
-    document.querySelectorAll('#dz-roster-results .dz-pitch-usage').forEach(el=>el.classList.remove('dz-week-data'));
-    status('');
-    return;
-  }
+  if(state.mode==='arsenal'){status('');return;}
+  if(state.mode==='mobility'){void loadMobility(token);return;}
   void loadWeek(days,token);
 }
 arsenalBtn.addEventListener('click',()=>display('arsenal'));
 weeklyBtn.addEventListener('click',()=>display('weekly',{fresh:true}));
+mobilityBtn.addEventListener('click',()=>{if(canMobility())display('mobility',{fresh:true});});
 window.DZ_WEEKLY_DIRECTORY_ON_RENDER=()=>{
   state.generation++;
   state.cache.clear();
+  state.mobilityCache.clear();
   captureArsenal();
   display(state.mode);
 };
-window.DZ_WEEKLY_DIRECTORY_RESET=()=>{
+window.DZ_WEEKLY_DIRECTORY_RESET=({signOut=false}={})=>{
   state.generation++;
-  state.cache.clear();
+  state.cache.clear();state.mobilityCache.clear();clearSpecialRows();status('');
+  if(signOut){
+    state.mode='arsenal';state.arsenal.clear();mobilityBtn.hidden=true;
+    $('dz-mobility-legend').hidden=true;
+    mobilityBtn.classList.remove('active');mobilityBtn.setAttribute('aria-pressed','false');
+  }
 };
 })();
