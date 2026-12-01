@@ -16,7 +16,7 @@ const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.is
 const validPair=(v,n,u)=>Array.isArray(v)&&v.length===n&&v.every(force)&&UNITS.includes(u)&&(u!==''||v.every(x=>x===null));
 function validRecord(d,id){return !!d&&validDate(id)&&d.date===id&&Number.isInteger(d.revision)&&d.revision>=1&&validPair(d.values,12,d.unit)&&validPair(d.grip,2,d.gripUnit)&&typeof d.title==='string'&&d.title.length<=120;}
 function blank(date){return {date,title:'',values:Array(12).fill(null),unit:'',grip:[null,null],gripUnit:'',revision:0};}
-function reading(v,unit,to){return typeof v==='number'&&force(v)&&factor[unit]&&factor[to]?v*factor[unit]/factor[to]:null;}
+function reading(v,unit,to){return typeof v==='number'&&force(v)&&factor[unit]&&factor[to]?(unit===to?v:v*factor[unit]/factor[to]):null;}
 function series(workload,mobility,key,to='lbf'){
  const idx=TESTS.findIndex(t=>t.key===key),t=TESTS[idx];if(!t||!factor[to])return [];
  const out=[];
