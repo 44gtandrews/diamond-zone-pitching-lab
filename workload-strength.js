@@ -32,19 +32,26 @@ function series(workload,mobility,key,to='lbf'){
  }
  return out.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
-const api={TESTS,UNITS,validDate,validRecord,blank,reading,series};
+const normalizeHand=v=>['R','Right','right','r','RHP'].includes(v)?'R':['L','Left','left','l','LHP'].includes(v)?'L':'';
+const COLORS=['#65D5DB','#F4B76A','#A7D879','#C5A4FF','#FF92A5','#90B6FF','#F4DE77'];
+function dominantSeries(workload,mobility,hand,unit='lbf'){
+ const side=normalizeHand(hand)==='R'?'right':normalizeHand(hand)==='L'?'left':'';
+ if(!side)return [];
+ return TESTS.map((t,i)=>({...t,color:COLORS[i],points:series(workload,mobility,t.key,unit).map(d=>({...d,value:d[side]}))}));
+}
+const api={TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_WORKLOAD_STRENGTH=api;
 const $=id=>document.getElementById(id),root=$('dz-workload-strength');if(!root)return;
-let state={id:null,nonce:0,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null};
+let state={id:null,nonce:0,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};
 const permitted=()=>window.DZ_AUTHORIZED===true&&['admin','pitching_coach'].includes(window.DZ_ROLE)&&!!window.DZ_SESSIONS_DB;
 const current=(id,n)=>permitted()&&state.id===id&&state.nonce===n;
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function message(t,error=false){$('dz-ws-status').textContent=t;$('dz-ws-status').classList.toggle('cloud-error',error);}
-function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null};root.hidden=true;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
-function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;root.hidden=false;}}
+function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
+function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
 const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
 function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;$('dz-ws-grip-unit').value=state.draft.gripUnit;renderInputs();}
 function renderInputs(){
@@ -65,25 +72,41 @@ const svgNS='http://www.w3.org/2000/svg';
 function svg(tag,attrs,text){const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=text;return e;}
 function renderChart(){
  const box=$('dz-ws-chart'),history=$('dz-ws-history');box.replaceChildren();history.replaceChildren();
- const unit=$('dz-ws-chart-unit').value,t=TESTS.find(t=>t.key===$('dz-ws-test').value)||TESTS[0],data=series(state.workload,state.mobility,t.key,unit);
- if(!data.length){box.append(node('p','dz-screening-empty','No saved '+t.label+' readings yet.'));return;}
- const W=720,H=290,x0=58,x1=690,y0=20,y1=235;
- const first=Date.parse(data[0].date+'T12:00:00Z'),last=Date.parse(data[data.length-1].date+'T12:00:00Z'),range=last-first;
- const peak=Math.max(1,...data.flatMap(d=>[d.left??0,d.right??0])),max=Math.ceil(peak/5)*5;
+ const unit=$('dz-ws-chart-unit').value,hand=state.hand,seriesList=dominantSeries(state.workload,state.mobility,hand,unit);
+ if(!hand){box.append(node('p','dz-screening-empty','Select the player’s throwing arm to display strength history. No side is assumed.'));return;}
+ const side=hand==='R'?'Right':'Left';
+ const legend=node('div','dz-ws-chart-legend');
+ for(const t of seriesList){
+  const btn=node('button','dz-ws-series-toggle');btn.type='button';btn.setAttribute('aria-pressed',String(!state.hiddenTests.has(t.key)));
+  const dot=node('i','dz-ws-series-dot');dot.style.backgroundColor=t.color;btn.append(dot,node('span','',t.label.replace(' (optional)','')));
+  btn.addEventListener('click',()=>{if(state.hiddenTests.has(t.key))state.hiddenTests.delete(t.key);else state.hiddenTests.add(t.key);renderChart();});legend.append(btn);
+ }
+ box.append(legend);
+ const visible=seriesList.filter(t=>!state.hiddenTests.has(t.key));
+ const data=visible.flatMap(t=>t.points.filter(d=>d.value!==null));
+ if(!data.length){box.append(node('p','dz-screening-empty',visible.length?'No saved '+side.toLowerCase()+'-arm readings for the selected exercises.':'Select an exercise above to display its history.'));return;}
+ const W=720,H=320,x0=58,x1=690,y0=25,y1=265;
+ const dates=[...new Set(data.map(d=>d.date))].sort(),first=Date.parse(dates[0]+'T12:00:00Z'),last=Date.parse(dates[dates.length-1]+'T12:00:00Z'),range=last-first;
+ const peak=data.reduce((max,d)=>Math.max(max,d.value),1),max=Math.ceil(peak/5)*5;
  const X=d=>range?x0+(Date.parse(d.date+'T12:00:00Z')-first)/range*(x1-x0):(x0+x1)/2,Y=v=>y1-v/max*(y1-y0);
- const chart=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':t.label+' over time, left and right arms in '+unit});
+ const chart=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':side+' throwing-arm strength across exercises in '+unit});
  for(let i=0;i<=4;i++){const v=max*i/4,y=Y(v);chart.append(svg('line',{x1:x0,y1:y,x2:x1,y2:y,stroke:'#37505A'}),svg('text',{x:x0-8,y:y+4,'text-anchor':'end',fill:'#AAC4CB','font-size':11},String(Number(v.toFixed(1)))));}
  chart.append(svg('text',{x:12,y:12,fill:'#AAC4CB','font-size':11},unit));
- const dates=[...new Set(data.map(d=>d.date))];const step=Math.max(1,Math.ceil(dates.length/5));for(let i=0;i<dates.length;i++)if(i%step===0||i===dates.length-1){const date=dates[i];chart.append(svg('text',{x:X({date}),y:253,'text-anchor':'middle',fill:'#AAC4CB','font-size':10},date));}
- for(const [side,color] of [['left','#65D5DB'],['right','#F4B76A']]){
-  // Same-day tests from both sources remain distinct points; do not average or join missing sides.
-  let prev=null;for(const d of data){const v=d[side];if(v===null){prev=null;continue;}const x=X(d),y=Y(v);
-   if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:color,'stroke-width':2.5}));
-   const point=svg('circle',{cx:x,cy:y,r:4,fill:color,stroke:'#0E2028','stroke-width':1});point.append(svg('title',{},d.date+' · '+d.source+' · '+side+': '+v.toFixed(2)+' '+unit));chart.append(point);prev={x,y,date:d.date};
+ const step=Math.max(1,Math.ceil(dates.length/5));for(let i=0;i<dates.length;i++)if(i%step===0||i===dates.length-1){const date=dates[i];chart.append(svg('text',{x:X({date}),y:285,'text-anchor':'middle',fill:'#AAC4CB','font-size':10},date));}
+ for(const t of visible){
+  let prev=null;
+  for(const d of t.points){const v=d.value;if(v===null){prev=null;continue;}const x=X(d),y=Y(v);
+   if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:t.color,'stroke-width':2.5}));
+   const point=svg('circle',{cx:x,cy:y,r:4,fill:t.color,stroke:'#0E2028','stroke-width':1});
+   point.append(svg('title',{},t.label+' · '+d.date+' · '+d.source+' · '+side+': '+v.toFixed(2)+' '+unit));chart.append(point);prev={x,y,date:d.date};
   }
  }
- box.append(chart);const legend=node('div','dz-ws-chart-legend');legend.append(node('span','dz-ws-left','● Left'),node('span','dz-ws-right','● Right'));box.append(legend);
- const table=node('table','dz-ws-history-table'),thead=node('thead'),hr=node('tr');for(const label of ['Date','Source','Left ('+unit+')','Right ('+unit+')'])hr.append(node('th','',label));thead.append(hr);table.append(thead);const tb=node('tbody');for(const d of data.slice().reverse()){const row=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.left===null?'—':d.left.toFixed(2),d.right===null?'—':d.right.toFixed(2)])row.append(node('td','',value));tb.append(row);}table.append(tb);history.append(table);
+ box.append(chart);
+ const table=node('table','dz-ws-history-table'),thead=node('thead'),hr=node('tr');
+ for(const label of ['Date','Source','Exercise',side+' ('+unit+')'])hr.append(node('th','',label));thead.append(hr);table.append(thead);const tb=node('tbody');
+ const rows=visible.flatMap(t=>t.points.filter(d=>d.value!==null).map(d=>({...d,label:t.label,color:t.color}))).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)||a.label.localeCompare(b.label));
+ for(const d of rows){const row=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.label,d.value.toFixed(2)])row.append(node('td','',value));tb.append(row);}
+ table.append(tb);history.append(table);
 }
 async function open(id){
  if(!permitted()||id!==state.id||state.loading||state.saving)return;
@@ -106,7 +129,6 @@ async function save(){
 $('dz-ws-date').addEventListener('change',()=>{if(!permitted()||!state.loaded||state.saving)return;const date=$('dz-ws-date').value;if(!validDate(date))return;if(state.draft&&!window.confirm('Switch assessment date? Unsaved changes will be discarded.')){$('dz-ws-date').value=state.draft.date;return;}loadDraft(date);});
 for(const [id,key,arr] of [['dz-ws-unit','unit','values'],['dz-ws-grip-unit','gripUnit','grip']])$(id).addEventListener('change',()=>{if(!permitted()||!state.draft||state.saving)return;const val=$(id).value;if(state.draft[arr].some(v=>v!==null)&&(!val||!window.confirm('Change unit label? Existing readings will not be converted.'))){$(id).value=state.draft[key];return;}state.draft[key]=val;renderInputs();});
 $('dz-ws-save').addEventListener('click',()=>void save());
-$('dz-ws-test').addEventListener('change',renderChart);$('dz-ws-chart-unit').addEventListener('change',renderChart);
-for(const t of TESTS){const o=node('option','',t.label);o.value=t.key;$('dz-ws-test').append(o);}
+$('dz-ws-hand').addEventListener('change',()=>{if(!permitted()||!state.id)return;state.hand=normalizeHand($('dz-ws-hand').value);renderChart();});$('dz-ws-chart-unit').addEventListener('change',renderChart);
 window.DZ_WORKLOAD_STRENGTH_RESET=reset;window.DZ_WORKLOAD_STRENGTH_ON_PLAYER=onPlayer;window.DZ_WORKLOAD_STRENGTH_OPEN=open;reset();
 })();
