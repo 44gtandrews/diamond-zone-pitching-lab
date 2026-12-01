@@ -263,7 +263,7 @@ async function main(){
   const rawChange={revision:3,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
   await denied('ordinary coach cannot save raw measurements',updateDoc(standardRef(coach),{...rawChange,updatedBy:'coach@example.test',measurements:pack(readings)}));
   await denied('wrong measurement array length rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:'40'}));
-  await denied('out-of-range degree measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack([181,...Array(34).fill(null)])}));
+  await denied('out-of-range degree measurement rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack([361,...Array(34).fill(null)])}));
   const quality=readings.slice();quality[16]=30;
   await denied('numeric reading in manual-only quality slot rejected',updateDoc(standardRef(pitching),{...rawChange,measurements:pack(quality)}));
   const textReading=readings.slice();textReading[0]='invalid';
@@ -297,7 +297,7 @@ async function main(){
   }
   await success('admin deletes newer legacy fixture',deleteDoc(newerLegacy(admin)));
   const v3Ref=db=>doc(db,'players','player-a','movementScreens','standard-v3_2026-11-30');
-  const v3readings=completeReadings.filter((_,i)=>i!==4&&i!==5);
+  const v3readings=completeReadings.filter((_,i)=>i!==4&&i!==5);v3readings[4]=195;
   const v3={...standard,date:'2026-11-30',templateId:'standard-v3',scores:Array(33).fill(2),measurements:pack(v3readings),strength:Array(10).fill(25),grip:[30.5,32],gripUnit:'kgf',throwingHand:'R',updatedAt:serverTimestamp()};
   await success('pitching coach saves fully populated revised screening',setDoc(v3Ref(pitching),v3));
   await success('admin reads grip and revised screening',getDoc(v3Ref(admin)));
@@ -316,6 +316,23 @@ async function main(){
   await success('admin deletes latest test screening',deleteDoc(latestRef(admin)));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));
+
+  const strengthRef=db=>doc(db,'players','player-a','strengthScreens','2026-11-30');
+  const strength={date:'2026-11-30',title:'Weekly strength',values:Array(12).fill(25),unit:'lbf',grip:[30,32],gripUnit:'kgf',revision:1,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await success('pitching coach saves fully populated workload strength',setDoc(strengthRef(pitching),strength));
+  await success('admin reads workload strength',getDoc(strengthRef(admin)));
+  await success('pitching coach lists workload strength',getDocs(collection(pitching,'players','player-a','strengthScreens')));
+  for(const [label,db] of [['ordinary coach',coach],['parent',parentA],['other parent',parentB],['anonymous',anonymous]]){
+   await denied(label+' cannot read private workload strength',getDoc(strengthRef(db)));
+   await denied(label+' cannot query private workload strength',getDocs(collection(db,'players','player-a','strengthScreens')));
+  }
+  const strengthChange={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await denied('negative force rejected',updateDoc(strengthRef(pitching),{...strengthChange,values:Array(12).fill(-1)}));
+  await denied('force unit required',updateDoc(strengthRef(pitching),{...strengthChange,unit:''}));
+  await denied('grip unit required',updateDoc(strengthRef(pitching),{...strengthChange,gripUnit:''}));
+  await denied('invalid strength revision rejected',updateDoc(strengthRef(pitching),{...strengthChange,revision:1}));
+  await success('strength update preserves separate record',updateDoc(strengthRef(pitching),{...strengthChange,values:Array(12).fill(26)}));
+  await success('admin deletes test strength screening',deleteDoc(strengthRef(admin)));
 
   // Manual profile is an actual empty aggregate, not a fabricated session.
   const manualProfile=(id,code,email)=>({id,publicId:code,name:'New Sample Player',ageNum:14,ageLabel:'14U',affiliation:'internal',

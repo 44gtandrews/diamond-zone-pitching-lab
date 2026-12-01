@@ -1,0 +1,134 @@
+/* Private bilateral strength log; read full-screen strength directly, never duplicate it. */
+(function(){
+'use strict';
+const TESTS=[
+ {key:'er',label:'ER — arm at side',index:2,guide:'Elbow at side, elbow flexed 90°, forearm neutral. Stabilize upper arm; identical wrist placement.'},
+ {key:'ir',label:'IR — arm at side',index:0,guide:'Same position and lever arm as ER; resist inward rotation.'},
+ {key:'scaption',label:'Scaption — thumb up (90°)',index:4,guide:'Raise in scapular plane, thumb up; keep trunk still.'},
+ {key:'lateral',label:'Lateral raise — 90°',index:null,guide:'Arm out to side, standardized angle and wrist placement; no shrug or trunk lean.'},
+ {key:'t',label:'Prone T',index:6,guide:'Prone, arm at 90° abduction; thumb up; no trunk rotation.'},
+ {key:'y',label:'Prone Y (optional)',index:8,guide:'Prone, arm at approximately 120–135°; thumb up, no lumbar substitution.'},
+ {key:'grip',label:'Grip strength (optional)',index:null,guide:'Handgrip dynamometer, seated with elbow at 90°, same handle setting.'}
+];
+const UNITS=['','N','kgf','lbf'],factor={N:1,kgf:9.80665,lbf:4.4482216152605};
+const force=v=>v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10000;
+const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
+const validPair=(v,n,u)=>Array.isArray(v)&&v.length===n&&v.every(force)&&UNITS.includes(u)&&(u!==''||v.every(x=>x===null));
+function validRecord(d,id){return !!d&&validDate(id)&&d.date===id&&Number.isInteger(d.revision)&&d.revision>=1&&validPair(d.values,12,d.unit)&&validPair(d.grip,2,d.gripUnit)&&typeof d.title==='string'&&d.title.length<=120;}
+function blank(date){return {date,title:'',values:Array(12).fill(null),unit:'',grip:[null,null],gripUnit:'',revision:0};}
+function reading(v,unit,to){return typeof v==='number'&&force(v)&&factor[unit]&&factor[to]?(unit===to?v:v*factor[unit]/factor[to]):null;}
+function series(workload,mobility,key,to='lbf'){
+ const idx=TESTS.findIndex(t=>t.key===key),t=TESTS[idx];if(!t||!factor[to])return [];
+ const out=[];
+ function add(d,source,pair,u,id){
+  const left=reading(pair[0],u,to),right=reading(pair[1],u,to);
+  if(left!==null||right!==null)out.push({date:d.date,title:d.title||'',source,id,left,right});
+ }
+ for(const d of workload)if(validRecord(d,d.date))add(d,'Workload',key==='grip'?d.grip:d.values.slice(idx*2,idx*2+2),key==='grip'?d.gripUnit:d.unit,'workload_'+d.date);
+ for(const d of mobility){
+  if(!['standard-v2','standard-v3'].includes(d.templateId)||!validDate(d.date))continue;
+  if(key==='grip'){if(Array.isArray(d.grip))add(d,'Mobility',d.grip,d.gripUnit,d.templateId+'_'+d.date);}
+  else if(t.index!==null&&Array.isArray(d.strength))add(d,'Mobility',d.strength.slice(t.index,t.index+2),d.forceUnit,d.templateId+'_'+d.date);
+ }
+ return out.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+}
+const normalizeHand=v=>['R','Right','right','r','RHP'].includes(v)?'R':['L','Left','left','l','LHP'].includes(v)?'L':'';
+const COLORS=['#65D5DB','#F4B76A','#A7D879','#C5A4FF','#FF92A5','#90B6FF','#F4DE77'];
+function dominantSeries(workload,mobility,hand,unit='lbf'){
+ const side=normalizeHand(hand)==='R'?'right':normalizeHand(hand)==='L'?'left':'';
+ if(!side)return [];
+ return TESTS.map((t,i)=>({...t,color:COLORS[i],points:series(workload,mobility,t.key,unit).map(d=>({...d,value:d[side]}))}));
+}
+const api={TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;
+if(typeof document==='undefined')return;
+window.DZ_WORKLOAD_STRENGTH=api;
+const $=id=>document.getElementById(id),root=$('dz-workload-strength');if(!root)return;
+let state={id:null,nonce:0,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};
+const permitted=()=>window.DZ_AUTHORIZED===true&&['admin','pitching_coach'].includes(window.DZ_ROLE)&&!!window.DZ_SESSIONS_DB;
+const current=(id,n)=>permitted()&&state.id===id&&state.nonce===n;
+function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+function message(t,error=false){$('dz-ws-status').textContent=t;$('dz-ws-status').classList.toggle('cloud-error',error);}
+function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
+function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
+const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
+function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;$('dz-ws-grip-unit').value=state.draft.gripUnit;renderInputs();}
+function renderInputs(){
+ const box=$('dz-ws-inputs');box.replaceChildren();const d=state.draft;if(!d)return;
+ const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','','Left'),node('span','','Right'));box.append(head);
+ for(const [i,t] of TESTS.entries()){
+  const row=node('div','dz-ws-row'),label=node('label','',t.label);label.title=t.guide;row.append(label);
+  const grip=t.key==='grip',arr=grip?d.grip:d.values,unit=grip?d.gripUnit:d.unit;
+  for(let side=0;side<2;side++){
+   const index=grip?side:i*2+side,input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=arr[index]??'';input.disabled=state.saving||!unit;input.setAttribute('aria-label',t.label+' '+(side?'right':'left')+' ('+unit+')');
+   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;});row.append(input);
+  }box.append(row);
+ }
+ $('dz-ws-save').disabled=state.saving||!state.loaded;
+ for(const id of ['dz-ws-date','dz-ws-title','dz-ws-unit','dz-ws-grip-unit'])$(id).disabled=state.saving||!state.loaded;
+}
+const svgNS='http://www.w3.org/2000/svg';
+function svg(tag,attrs,text){const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=text;return e;}
+function renderChart(){
+ const box=$('dz-ws-chart'),history=$('dz-ws-history');box.replaceChildren();history.replaceChildren();
+ const unit=$('dz-ws-chart-unit').value,hand=state.hand,seriesList=dominantSeries(state.workload,state.mobility,hand,unit);
+ if(!hand){box.append(node('p','dz-screening-empty','Select the player’s throwing arm to display strength history. No side is assumed.'));return;}
+ const side=hand==='R'?'Right':'Left';
+ const legend=node('div','dz-ws-chart-legend');
+ for(const t of seriesList){
+  const btn=node('button','dz-ws-series-toggle');btn.type='button';btn.setAttribute('aria-pressed',String(!state.hiddenTests.has(t.key)));
+  const dot=node('i','dz-ws-series-dot');dot.style.backgroundColor=t.color;btn.append(dot,node('span','',t.label.replace(' (optional)','')));
+  btn.addEventListener('click',()=>{if(state.hiddenTests.has(t.key))state.hiddenTests.delete(t.key);else state.hiddenTests.add(t.key);renderChart();});legend.append(btn);
+ }
+ box.append(legend);
+ const visible=seriesList.filter(t=>!state.hiddenTests.has(t.key));
+ const data=visible.flatMap(t=>t.points.filter(d=>d.value!==null));
+ if(!data.length){box.append(node('p','dz-screening-empty',visible.length?'No saved '+side.toLowerCase()+'-arm readings for the selected exercises.':'Select an exercise above to display its history.'));return;}
+ const W=720,H=320,x0=58,x1=690,y0=25,y1=265;
+ const dates=[...new Set(data.map(d=>d.date))].sort(),first=Date.parse(dates[0]+'T12:00:00Z'),last=Date.parse(dates[dates.length-1]+'T12:00:00Z'),range=last-first;
+ const peak=data.reduce((max,d)=>Math.max(max,d.value),1),max=Math.ceil(peak/5)*5;
+ const X=d=>range?x0+(Date.parse(d.date+'T12:00:00Z')-first)/range*(x1-x0):(x0+x1)/2,Y=v=>y1-v/max*(y1-y0);
+ const chart=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':side+' throwing-arm strength across exercises in '+unit});
+ for(let i=0;i<=4;i++){const v=max*i/4,y=Y(v);chart.append(svg('line',{x1:x0,y1:y,x2:x1,y2:y,stroke:'#37505A'}),svg('text',{x:x0-8,y:y+4,'text-anchor':'end',fill:'#AAC4CB','font-size':11},String(Number(v.toFixed(1)))));}
+ chart.append(svg('text',{x:12,y:12,fill:'#AAC4CB','font-size':11},unit));
+ const step=Math.max(1,Math.ceil(dates.length/5));for(let i=0;i<dates.length;i++)if(i%step===0||i===dates.length-1){const date=dates[i];chart.append(svg('text',{x:X({date}),y:285,'text-anchor':'middle',fill:'#AAC4CB','font-size':10},date));}
+ for(const t of visible){
+  let prev=null;
+  for(const d of t.points){const v=d.value;if(v===null){prev=null;continue;}const x=X(d),y=Y(v);
+   if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:t.color,'stroke-width':2.5}));
+   const point=svg('circle',{cx:x,cy:y,r:4,fill:t.color,stroke:'#0E2028','stroke-width':1});
+   point.append(svg('title',{},t.label+' · '+d.date+' · '+d.source+' · '+side+': '+v.toFixed(2)+' '+unit));chart.append(point);prev={x,y,date:d.date};
+  }
+ }
+ box.append(chart);
+ const table=node('table','dz-ws-history-table'),thead=node('thead'),hr=node('tr');
+ for(const label of ['Date','Source','Exercise',side+' ('+unit+')'])hr.append(node('th','',label));thead.append(hr);table.append(thead);const tb=node('tbody');
+ const rows=visible.flatMap(t=>t.points.filter(d=>d.value!==null).map(d=>({...d,label:t.label,color:t.color}))).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)||a.label.localeCompare(b.label));
+ for(const d of rows){const row=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.label,d.value.toFixed(2)])row.append(node('td','',value));tb.append(row);}
+ table.append(tb);history.append(table);
+}
+async function open(id){
+ if(!permitted()||id!==state.id||state.loading||state.saving)return;
+ const n=++state.nonce;state.loading=true;state.loaded=false;$('dz-ws-save').disabled=true;message('Loading private strength history…');
+ try{const [a,b]=await Promise.all([refs(id).collection('strengthScreens').get({source:'server'}),refs(id).collection('movementScreens').get({source:'server'})]);if(!current(id,n))return;
+  const w=[],m=[];a.forEach(doc=>{const d=doc.data();if(!validRecord(d,doc.id))throw Error('Invalid saved strength screening');w.push(d);});b.forEach(doc=>{const d=doc.data();if(window.DZ_MOVEMENT_SCREENING?.validRecord(d,doc.id))m.push(d);});
+  state.workload=w;state.mobility=m;state.loaded=true;if(!state.draft)loadDraft($('dz-ws-date').value||localDate());else renderInputs();renderChart();message('Select a date to create or edit a standalone strength test. Full movement-screen strength readings appear automatically below.');
+ }catch(e){if(current(id,n))message('Unable to load strength history: '+(e.message||e),true);}finally{if(current(id,n))state.loading=false;}
+}
+async function save(){
+ if(!permitted()||!state.loaded||!state.draft||state.saving)return;
+ const d={...state.draft,title:$('dz-ws-title').value.trim(),values:state.draft.values.slice(),grip:state.draft.grip.slice()},id=state.id,n=state.nonce;
+ if(!validRecord({...d,revision:d.revision+1},d.date)||![...d.values,...d.grip].some(v=>v!==null)){message('Choose units and enter at least one valid reading.',true);return;}
+ const email=window.firebase?.auth().currentUser?.email;if(!email)return;
+ state.saving=true;renderInputs();try{
+  await window.DZ_SESSIONS_DB.runTransaction(async tx=>{const ref=refs(id).collection('strengthScreens').doc(d.date),snap=await tx.get(ref);if((snap.exists?snap.data().revision:0)!==d.revision)throw Error('This strength test changed in another session. Reopen the player to reload.');tx.set(ref,{date:d.date,title:d.title,values:d.values,unit:d.unit,grip:d.grip,gripUnit:d.gripUnit,revision:d.revision+1,updatedBy:email.toLowerCase(),updatedAt:window.firebase.firestore.FieldValue.serverTimestamp()});});
+  if(!current(id,n))return;d.revision++;state.workload=state.workload.filter(x=>x.date!==d.date).concat(d);state.draft=d;renderChart();message('Strength screening saved.');
+ }catch(e){if(current(id,n))message('Not saved: '+(e.message||e),true);}finally{if(current(id,n)){state.saving=false;renderInputs();}}
+}
+$('dz-ws-date').addEventListener('change',()=>{if(!permitted()||!state.loaded||state.saving)return;const date=$('dz-ws-date').value;if(!validDate(date))return;if(state.draft&&!window.confirm('Switch assessment date? Unsaved changes will be discarded.')){$('dz-ws-date').value=state.draft.date;return;}loadDraft(date);});
+for(const [id,key,arr] of [['dz-ws-unit','unit','values'],['dz-ws-grip-unit','gripUnit','grip']])$(id).addEventListener('change',()=>{if(!permitted()||!state.draft||state.saving)return;const val=$(id).value;if(state.draft[arr].some(v=>v!==null)&&(!val||!window.confirm('Change unit label? Existing readings will not be converted.'))){$(id).value=state.draft[key];return;}state.draft[key]=val;renderInputs();});
+$('dz-ws-save').addEventListener('click',()=>void save());
+$('dz-ws-hand').addEventListener('change',()=>{if(!permitted()||!state.id)return;state.hand=normalizeHand($('dz-ws-hand').value);renderChart();});$('dz-ws-chart-unit').addEventListener('change',renderChart);
+window.DZ_WORKLOAD_STRENGTH_RESET=reset;window.DZ_WORKLOAD_STRENGTH_ON_PLAYER=onPlayer;window.DZ_WORKLOAD_STRENGTH_OPEN=open;reset();
+})();

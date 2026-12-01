@@ -2207,6 +2207,23 @@
   .dz-screening-key summary{color:#70C9D1;cursor:pointer;font-weight:700;line-height:1.5}
   .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
+  #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
+  .dz-ws{margin-top:22px}
+  .dz-ws-row{display:grid;grid-template-columns:minmax(120px,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:9px 5px;border-bottom:1px solid #29424D;color:#D9EDF0}
+  .dz-ws-head{font-weight:800;color:#8CD7DD;background:#183943}
+  .dz-ws-trends{border-top:2px solid #3E6973;padding-top:20px;margin-top:20px}
+  .dz-ws-trends h2{font-size:21px;margin:0 0 8px}
+  .dz-ws-trends p{font-size:12px;color:#A4BDC5;line-height:1.5}
+  #dz-ws-chart svg{display:block;width:100%;height:auto;max-height:420px}
+  .dz-ws-chart-legend{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;font-size:12px;font-weight:700;margin:12px 0 16px}
+  .dz-ws-series-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid #41616C;border-radius:5px;background:#19313B;color:#D9EDF0;padding:8px;font:600 11px Inter,sans-serif;cursor:pointer}
+  .dz-ws-series-toggle[aria-pressed="false"]{opacity:.55;background:transparent;text-decoration:line-through}
+  .dz-ws-series-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+  .dz-ws-series-toggle:focus-visible{outline:2px solid #65D5DB;outline-offset:2px}
+  .dz-ws-history-table{width:100%;border-collapse:collapse;font-size:12px;color:#D9EDF0}
+  .dz-ws-history-table th,.dz-ws-history-table td{padding:9px;text-align:left;border-bottom:1px solid #29424D;overflow-wrap:anywhere}
+  .dz-ws-history-table th{background:#17353F}
+  @media(max-width:560px){.dz-ws-row{grid-template-columns:minmax(100px,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:6px;font-size:11px}.dz-ws-row input{font-size:16px}.dz-ws-history-table{font-size:10px}.dz-ws-history-table th,.dz-ws-history-table td{padding:6px}}
   /* Player creation and session import share one structured, responsive dialog. */
   #session-import-dialog{box-sizing:border-box;max-width:740px;padding:26px;margin:24px auto;border:1px solid #39606B;border-top:3px solid #248E98;border-radius:10px;box-shadow:0 24px 80px #0009}
   #session-import-dialog:has(#session-review[style*="block"]){max-width:1080px}
@@ -2627,7 +2644,7 @@
 
     <div class="tabbar">
       <button class="tabbtn active" data-tab="overview">Overview</button>
-      <button class="tabbtn" data-tab="pitch-counts">Pitch Counts</button>
+      <button class="tabbtn" data-tab="pitch-counts">Workload</button>
       <button class="tabbtn" data-tab="mechanics">Mechanical Changes</button>
       <button class="tabbtn" data-tab="strength">Strength &amp; Mobility</button>
       <button class="tabbtn" data-tab="at-home" id="tab-at-home-btn" style="display:none;">At-Home Plan</button>
@@ -2842,6 +2859,22 @@
           <button type="button" id="dz-count-cancel" class="cloud-button secondary">Cancel</button>
         </div>
         <p id="dz-count-status" class="cloud-status" role="status" aria-live="polite"></p>
+      </section>
+      <section id="dz-workload-strength" class="dz-pitch-counts-shell dz-ws" hidden aria-label="Private strength screening">
+        <div class="dz-screening-head"><div><h2>Dynamometer Strength Screening</h2><p>Quick bilateral strength check · use the same test positions, device placement and effort protocol as the full movement screen. Stop painful testing.</p></div><span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span></div>
+        <div class="dz-screening-controls">
+          <label>Date<input type="date" id="dz-ws-date" disabled></label>
+          <label>Assessment title<input type="text" id="dz-ws-title" maxlength="120" placeholder="e.g. Weekly strength check" disabled></label>
+          <label>Force unit<select id="dz-ws-unit" disabled><option value="">Select unit</option><option>N</option><option>kgf</option><option>lbf</option></select></label>
+          <label>Grip unit<select id="dz-ws-grip-unit" disabled><option value="">Select unit</option><option>N</option><option>kgf</option><option>lbf</option></select></label>
+        </div>
+        <div id="dz-ws-inputs"></div>
+        <div class="dz-screening-controls"><button type="button" class="cloud-button" id="dz-ws-save" disabled>Save strength screening</button></div>
+        <p class="cloud-status" id="dz-ws-status" role="status" aria-live="polite"></p>
+        <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to hide or show that exercise. Compare only equivalent test positions and protocols.</p>
+          <div class="dz-screening-controls"><label>Throwing arm<select id="dz-ws-hand"><option value="">Select arm</option><option value="R">Right</option><option value="L">Left</option></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>
+          <div id="dz-ws-chart"></div><div id="dz-ws-history" class="dz-screening-scroll"></div>
+        </div>
       </section>
     </div>
     <!-- Administrator-only calendar and reusable training days -->
@@ -3814,7 +3847,7 @@ document.querySelectorAll('.tabbtn').forEach(btn=>{
     btn.classList.add('active');
     document.getElementById('panel-'+btn.dataset.tab).classList.add('active');
     if(btn.dataset.tab==='at-home')window.DZ_AT_HOME_OPEN?.(currentPlayerId);
-    if(btn.dataset.tab==='pitch-counts')window.DZ_PITCH_COUNTS_OPEN?.(currentPlayerId);
+    if(btn.dataset.tab==='pitch-counts'){window.DZ_PITCH_COUNTS_OPEN?.(currentPlayerId);window.DZ_WORKLOAD_STRENGTH_OPEN?.(currentPlayerId);}
     if(btn.dataset.tab==='strength')window.DZ_SCREENING_OPEN?.(currentPlayerId);
   });
 });
@@ -3912,6 +3945,7 @@ function showAdmin(){
   if(!window.DZ_AUTHORIZED || !window.DZ_IS_ADMIN){showHome();return;}
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
+  window.DZ_WORKLOAD_STRENGTH_RESET?.();
   window.DZ_SCREENING_RESET?.();
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
   currentPlayerId=null;
@@ -3949,6 +3983,7 @@ function showHome(){
   }
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
+  window.DZ_WORKLOAD_STRENGTH_RESET?.();
   window.DZ_SCREENING_RESET?.();
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
   currentPlayerId = null;
@@ -3988,6 +4023,7 @@ async function showPlayer(id){
   currentPlayerId = id;
   window.DZ_AT_HOME_ON_PLAYER?.(player);
   window.DZ_PITCH_COUNTS_ON_PLAYER?.(player);
+  window.DZ_WORKLOAD_STRENGTH_ON_PLAYER?.(player);
   window.DZ_SCREENING_ON_PLAYER?.(player);
   // Returning from a profile opens the corresponding directory section.
   DZ_DIRECTORY_TAB=dzIsExternal(player)?'external':'internal';
@@ -4126,6 +4162,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
 <script src="./movement-screening.js"></script>
 <script src="./pitch-distribution.js"></script>
 <script src="./pitch-counts.js"></script>
+<script src="./workload-strength.js"></script>
 <script src="./directory-weekly-counts.js"></script>
 <script src="./registration-policy.js"></script>
 <script src="./cloud.js"></script>

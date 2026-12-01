@@ -71,18 +71,18 @@ const CURRENT_COUNT=currentCount;
 const CURRENT_STRENGTH=[...STRENGTH,'Grip strength'];
 // Numeric targets are provisional coaching suggestions, not medical clearance.
 const ROM_RUBRIC={
- '90/90 shoulder IR':{pass:40,limited:30,min:0,max:180,unit:'°'},
- '90/90 shoulder ER':{pass:90,limited:75,min:0,max:180,unit:'°'},
+ '90/90 shoulder IR':{pass:40,limited:30,min:0,max:360,unit:'°'},
+ '90/90 shoulder ER':{pass:90,limited:75,min:0,max:360,unit:'°'},
  'Horizontal adduction':{pass:15,limited:0,min:-90,max:90,unit:'°'},
- 'Overhead flexion':{pass:170,limited:150,min:0,max:180,unit:'°'},
- 'Elbow extension deficit':{pass:5,limited:10,min:0,max:180,unit:'°',lowerBetter:true},
- 'Forearm pronation':{pass:75,limited:60,min:0,max:180,unit:'°'},
- 'Forearm supination':{pass:80,limited:65,min:0,max:180,unit:'°'},
- 'Seated trunk rotation':{pass:45,limited:30,min:0,max:180,unit:'°'},
+ 'Overhead flexion':{pass:170,limited:150,min:0,max:360,unit:'°'},
+ 'Elbow extension deficit':{pass:5,limited:10,min:0,max:360,unit:'°',lowerBetter:true},
+ 'Forearm pronation':{pass:75,limited:60,min:0,max:360,unit:'°'},
+ 'Forearm supination':{pass:80,limited:65,min:0,max:360,unit:'°'},
+ 'Seated trunk rotation':{pass:45,limited:30,min:0,max:360,unit:'°'},
  'Prone hip extension':{pass:15,limited:5,min:0,max:90,unit:'°'},
  'Seated hip IR':{pass:30,limited:20,min:0,max:90,unit:'°'},
  'Seated hip ER':{pass:40,limited:25,min:0,max:90,unit:'°'},
- 'Supine hip flexion':{pass:120,limited:100,min:0,max:180,unit:'°'},
+ 'Supine hip flexion':{pass:120,limited:100,min:0,max:360,unit:'°'},
  'Knee-to-wall dorsiflexion':{pass:10,limited:5,min:0,max:50,unit:'cm'}
 };
 const measurementRubric=(name,id=STANDARD_ID,side='',hand='')=>{

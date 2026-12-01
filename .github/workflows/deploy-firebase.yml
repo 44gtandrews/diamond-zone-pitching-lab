@@ -41,6 +41,7 @@ jobs:
           node tests/staff-evaluation-smoke.test.js
           node tests/private-pitch-grades-smoke.test.js
           node tests/pitch-counts-smoke.test.js
+          node tests/workload-strength-smoke.test.js
           node tests/trackman-pitch-count-calendar-smoke.test.js
           node tests/directory-weekly-counts-smoke.test.js
           node tests/directory-mobility-smoke.test.js
