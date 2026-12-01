@@ -296,6 +296,23 @@ async function main(){
    await denied(label+' cannot query private mobility directory',getDocs(latestQuery(db)));
   }
   await success('admin deletes newer legacy fixture',deleteDoc(newerLegacy(admin)));
+  const v3Ref=db=>doc(db,'players','player-a','movementScreens','standard-v3_2026-11-30');
+  const v3readings=completeReadings.filter((_,i)=>i!==4&&i!==5);
+  const v3={...standard,date:'2026-11-30',templateId:'standard-v3',scores:Array(33).fill(2),measurements:pack(v3readings),strength:Array(10).fill(25),grip:[30.5,32],gripUnit:'kgf',throwingHand:'R',updatedAt:serverTimestamp()};
+  await success('pitching coach saves fully populated revised screening',setDoc(v3Ref(pitching),v3));
+  await success('admin reads grip and revised screening',getDoc(v3Ref(admin)));
+  await denied('ordinary coach cannot read revised screening',getDoc(v3Ref(coach)));
+  await denied('parent cannot read grip',getDoc(v3Ref(parentA)));
+  const v3change={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
+  await denied('grip unit required',updateDoc(v3Ref(pitching),{...v3change,gripUnit:''}));
+  await denied('negative grip rejected',updateDoc(v3Ref(pitching),{...v3change,grip:[-1,32]}));
+  await denied('wrong throwing hand rejected',updateDoc(v3Ref(pitching),{...v3change,throwingHand:'X'}));
+  await denied('wrong old measurement length rejected',updateDoc(v3Ref(pitching),{...v3change,measurements:pack(completeReadings)}));
+  await denied('wrong old score length rejected',updateDoc(v3Ref(pitching),{...v3change,scores:Array(35).fill(2)}));
+  await success('revised screen update saves grip',updateDoc(v3Ref(pitching),{...v3change,grip:[31,33]}));
+  const v3latest=await assertSucceeds(getDocs(latestQuery(pitching)));
+  assert.equal(v3latest.docs.find(d=>d.data().templateId.startsWith('standard-')).id,'standard-v3_2026-11-30');
+  await success('admin deletes revised fixture',deleteDoc(v3Ref(admin)));
   await success('admin deletes latest test screening',deleteDoc(latestRef(admin)));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
   await success('admin deletes test legacy screening',deleteDoc(screenRef(admin)));

@@ -58,10 +58,10 @@ const mobilityLabels=['Shoulder','Elbow','T-Spine','Hips','Ankle','Lumbopelvic']
 function mobilitySummary(doc,utils){
   if(!doc)return {notScreened:true};
   const data=doc.data();
-  if(data.templateId!==utils.STANDARD_ID||!utils.validRecord(data,doc.id))throw Error('Invalid standardized assessment');
-  return {date:data.date,title:data.title||'',groups:utils.STANDARD_GROUPS.map((g,i)=>({
+  if(!utils.isStandard(data.templateId)||!utils.validRecord(data,doc.id))throw Error('Invalid standardized assessment');
+  return {date:data.date,title:data.title||'',groups:utils.templateGroups(data.templateId).map((g,i)=>({
     name:g.name,label:mobilityLabels[i],...utils.totals(data.scores,g.start,g.count)
-  })),overall:utils.totals(data.scores,0,utils.STANDARD_COUNT),
+  })),overall:utils.totals(data.scores,0,utils.scoreCount(data.templateId)),
     preScreenFlags:data.preScreen.filter(v=>v==='yes').length,
     unanswered:data.preScreen.filter(v=>v===null).length};
 }
@@ -73,7 +73,7 @@ async function loadPlayerMobility(db,id,utils){
   let cursor=null;
   while(true){
     const page=await (cursor?ordered.startAfter(cursor):ordered).limit(8).get({source:'server'});
-    const latest=page.docs.find(doc=>doc.data().templateId===utils.STANDARD_ID);
+    const latest=page.docs.find(doc=>utils.isStandard(doc.data().templateId));
     if(latest)return mobilitySummary(latest,utils);
     if(page.docs.length<8)return mobilitySummary(undefined,utils);
     cursor=page.docs[page.docs.length-1];

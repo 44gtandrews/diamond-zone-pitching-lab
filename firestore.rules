@@ -358,12 +358,27 @@ service cloud.firestore {
         return m is string && m.size() <= 300
           && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){4}(?:(?:-?(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?))?,){2}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){10},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
       }
-      function standardScreen(d) {
-        return d.templateId == 'standard-v2' && screenDate == 'standard-v2_' + d.date
+      function validMeasurementsV3(m) {
+        return m is string && m.size() <= 300 && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){14},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
+      }
+      function standardVersion(d) {
+        return (d.templateId == 'standard-v2' && screenDate == 'standard-v2_' + d.date
           && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit','measurements'])
-          && d.keys().hasAll(['preScreen','strength','forceUnit'])
           && (!('measurements' in d) || validMeasurements(d.measurements))
-          && d.scores.size() == 35
+          && d.scores.size() == 35)
+          || (d.templateId == 'standard-v3' && screenDate == 'standard-v3_' + d.date
+          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit','measurements','grip','gripUnit','throwingHand'])
+          && d.keys().hasAll(['measurements','grip','gripUnit','throwingHand'])
+          && validMeasurementsV3(d.measurements) && d.scores.size() == 33
+          && d.throwingHand in ['','L','R']
+          && d.grip is list && d.grip.size() == 2
+          && d.gripUnit in ['','N','kgf','lbf']
+          && (d.gripUnit != '' || d.grip.hasOnly([null]))
+          && validForce(d.grip[0]) && validForce(d.grip[1]));
+      }
+      function standardScreen(d) {
+        return standardVersion(d)
+          && d.keys().hasAll(['preScreen','strength','forceUnit'])
           && d.preScreen is list && d.preScreen.size() == 3 && d.preScreen.hasOnly([null,'yes','no'])
           && d.strength is list && d.strength.size() == 10
           && d.forceUnit in ['','N','kgf','lbf']

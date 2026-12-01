@@ -1037,7 +1037,8 @@
           const current=await tx.get(target);
           if(current.exists)return;
           tx.set(target,{date:item.data.date,title:item.data.title||'',templateId:item.data.templateId,scores:item.data.scores,revision:1,
-            ...(item.data.templateId==='standard-v2'?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
+            ...(['standard-v2','standard-v3'].includes(item.data.templateId)?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
+            ...(item.data.templateId==='standard-v3'?{grip:item.data.grip,gripUnit:item.data.gripUnit,throwingHand:item.data.throwingHand}:{}),
             updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
