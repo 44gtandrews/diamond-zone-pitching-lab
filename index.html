@@ -2215,8 +2215,11 @@
   .dz-ws-trends h2{font-size:21px;margin:0 0 8px}
   .dz-ws-trends p{font-size:12px;color:#A4BDC5;line-height:1.5}
   #dz-ws-chart svg{display:block;width:100%;height:auto;max-height:420px}
-  .dz-ws-chart-legend{display:flex;gap:18px;justify-content:center;font-size:12px;font-weight:700;margin:8px 0 16px}
-  .dz-ws-left{color:#65D5DB}.dz-ws-right{color:#F4B76A}
+  .dz-ws-chart-legend{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;font-size:12px;font-weight:700;margin:12px 0 16px}
+  .dz-ws-series-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid #41616C;border-radius:5px;background:#19313B;color:#D9EDF0;padding:8px;font:600 11px Inter,sans-serif;cursor:pointer}
+  .dz-ws-series-toggle[aria-pressed="false"]{opacity:.55;background:transparent;text-decoration:line-through}
+  .dz-ws-series-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+  .dz-ws-series-toggle:focus-visible{outline:2px solid #65D5DB;outline-offset:2px}
   .dz-ws-history-table{width:100%;border-collapse:collapse;font-size:12px;color:#D9EDF0}
   .dz-ws-history-table th,.dz-ws-history-table td{padding:9px;text-align:left;border-bottom:1px solid #29424D;overflow-wrap:anywhere}
   .dz-ws-history-table th{background:#17353F}
@@ -2868,8 +2871,8 @@
         <div id="dz-ws-inputs"></div>
         <div class="dz-screening-controls"><button type="button" class="cloud-button" id="dz-ws-save" disabled>Save strength screening</button></div>
         <p class="cloud-status" id="dz-ws-status" role="status" aria-live="polite"></p>
-        <div class="dz-ws-trends"><h2>Strength Over Time</h2><p>Includes saved standalone tests and strength readings from Strength &amp; Mobility. Raw force, not mobility grades. Compare only equivalent test positions and protocols.</p>
-          <div class="dz-screening-controls"><label>Exercise<select id="dz-ws-test"></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>
+        <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to hide or show that exercise. Compare only equivalent test positions and protocols.</p>
+          <div class="dz-screening-controls"><label>Throwing arm<select id="dz-ws-hand"><option value="">Select arm</option><option value="R">Right</option><option value="L">Left</option></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>
           <div id="dz-ws-chart"></div><div id="dz-ws-history" class="dz-screening-scroll"></div>
         </div>
       </section>
