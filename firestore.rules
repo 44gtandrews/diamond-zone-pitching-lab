@@ -356,10 +356,10 @@ service cloud.firestore {
       // regular expression instead of exceeding the 1000-expression rule budget.
       function validMeasurements(m) {
         return m is string && m.size() <= 300
-          && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){4}(?:(?:-?(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?))?,){2}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){10},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
+          && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])(?:[.][0-9]{1,2})?|360(?:[.]0{1,2})?)?,){4}(?:(?:-?(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?))?,){2}(?:(?:(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])(?:[.][0-9]{1,2})?|360(?:[.]0{1,2})?)?,){10},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])(?:[.][0-9]{1,2})?|360(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
       }
       function validMeasurementsV3(m) {
-        return m is string && m.size() <= 300 && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){14},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|1[0-7][0-9])(?:[.][0-9]{1,2})?|180(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
+        return m is string && m.size() <= 300 && m.matches('^(?:(?:(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])(?:[.][0-9]{1,2})?|360(?:[.]0{1,2})?)?,){14},{5}(?:(?:(?:[0-9]|[1-8][0-9])(?:[.][0-9]{1,2})?|90(?:[.]0{1,2})?)?,){6}(?:(?:(?:[0-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9])(?:[.][0-9]{1,2})?|360(?:[.]0{1,2})?)?,){2},{2}(?:(?:(?:[0-9]|[1-4][0-9])(?:[.][0-9]{1,2})?|50(?:[.]0{1,2})?)?,){2},$');
       }
       function standardVersion(d) {
         return (d.templateId == 'standard-v2' && screenDate == 'standard-v2_' + d.date
@@ -413,6 +413,49 @@ service cloud.firestore {
         && request.resource.data.templateId == resource.data.templateId
         && (!('measurements' in resource.data) || 'measurements' in request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if isAdmin();
+    }
+
+    match /players/{playerId}/strengthScreens/{dateId} {
+      function strengthRole(r) {
+        return r == 'admin' || (r == 'pitching_coach'
+          && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
+      }
+      function canStrength() {
+        return approved() && exists(/databases/$(database)/documents/players/$(playerId)) && strengthRole(role());
+      }
+      function strengthForce(v) {
+        return v == null || (v is number && v >= 0 && v <= 10000);
+      }
+      function validStrengthScreen() {
+        let d = request.resource.data;
+        return canStrength()
+          && d.keys().hasOnly(['date','title','values','unit','grip','gripUnit','revision','updatedBy','updatedAt'])
+          && d.keys().hasAll(['date','title','values','unit','grip','gripUnit','revision','updatedBy','updatedAt'])
+          && d.date == dateId && dateId.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && d.title is string && d.title.size() <= 120
+          && d.values is list && d.values.size() == 12 && d.grip is list && d.grip.size() == 2
+          && d.unit in ['','N','kgf','lbf'] && d.gripUnit in ['','N','kgf','lbf']
+          && (d.unit != '' || d.values.hasOnly([null])) && (d.gripUnit != '' || d.grip.hasOnly([null]))
+          && strengthForce(d.values[0])
+          && strengthForce(d.values[1])
+          && strengthForce(d.values[2])
+          && strengthForce(d.values[3])
+          && strengthForce(d.values[4])
+          && strengthForce(d.values[5])
+          && strengthForce(d.values[6])
+          && strengthForce(d.values[7])
+          && strengthForce(d.values[8])
+          && strengthForce(d.values[9])
+          && strengthForce(d.values[10])
+          && strengthForce(d.values[11])
+          && strengthForce(d.grip[0]) && strengthForce(d.grip[1])
+          && d.revision is int && d.revision >= 1
+          && d.updatedBy == request.auth.token.email.lower() && d.updatedAt == request.time;
+      }
+      allow get, list: if canStrength();
+      allow create: if validStrengthScreen() && request.resource.data.revision == 1;
+      allow update: if validStrengthScreen() && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if isAdmin();
     }
 
