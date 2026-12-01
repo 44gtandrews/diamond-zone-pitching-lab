@@ -23,6 +23,7 @@
     window.DZ_SET_PORTAL_LOADING?.(false);
     window.DZ_AT_HOME_RESET?.();
     window.DZ_PITCH_COUNTS_RESET?.();
+    window.DZ_WORKLOAD_STRENGTH_RESET?.();
     window.DZ_SCREENING_RESET?.();
     window.DZ_WEEKLY_DIRECTORY_RESET?.({signOut:true});
     window.DZ_AUTHORIZED=false;
@@ -818,6 +819,7 @@
       payload.collections.playerSessions=[];
       payload.collections.playerPitchCounts=[];
       payload.collections.playerMovementScreens=[];
+      payload.collections.playerStrengthScreens=[];
       const players=snaps[0].docs;
       // Reading one player's note sections at a time avoids bursty Firestore reads.
       for(let i=0;i<players.length;i++){
@@ -836,6 +838,8 @@
         }));
         const screenings=await db.collection('players').doc(player.id).collection('movementScreens').get();
         screenings.docs.forEach(doc=>payload.collections.playerMovementScreens.push({playerId:player.id,id:doc.id,data:dzEncodeBackup(doc.data())}));
+        const strengthScreens=await db.collection('players').doc(player.id).collection('strengthScreens').get();
+        strengthScreens.docs.forEach(doc=>payload.collections.playerStrengthScreens.push({playerId:player.id,id:doc.id,data:dzEncodeBackup(doc.data())}));
         if((i+1)%10===0)dzBackupMessage('Collecting notes and grades: '+(i+1)+' / '+players.length+' players...');
       }
       const stamp=new Date().toISOString().slice(0,10);
@@ -845,6 +849,7 @@
         payload.collections.playerSessions.length+' preserved sessions, '+
         payload.collections.playerPitchCounts.length+' daily pitch counts, '+
         payload.collections.playerMovementScreens.length+' private movement screenings, '+
+        payload.collections.playerStrengthScreens.length+' private strength screenings, '+
         payload.collections.playerCodes.length+' player IDs, '+
         payload.collections.allowlist.length+' staff records and '+
         payload.collections.coachRequests.length+' coach requests. Store the JSON securely.');
@@ -859,7 +864,8 @@
       throw Error('Backup is from a different Firebase project. Restore cancelled.');
     // An optional schema-4 extension; older backups have no screening data.
     if(!('playerMovementScreens' in parsed.collections))parsed.collections.playerMovementScreens=[];
-    const arrays=['players','playerCodes','allowlist','coachRequests','playerEdits','playerSessions','playerPitchCounts','playerMovementScreens'];
+    if(!('playerStrengthScreens' in parsed.collections))parsed.collections.playerStrengthScreens=[];
+    const arrays=['players','playerCodes','allowlist','coachRequests','playerEdits','playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens'];
     if(parsed.schemaVersion===2&&!('playerSessions' in parsed.collections))
       parsed.collections.playerSessions=[];
     if(parsed.schemaVersion<4&&!('playerPitchCounts' in parsed.collections))
@@ -875,7 +881,7 @@
         if(!item || typeof item!=='object' || !item.data || typeof item.data!=='object')
           throw Error('Invalid '+key+' entry.');
         const id=key==='playerEdits'?String(item.playerId||'')+':'+String(item.section||''):
-          ['playerSessions','playerPitchCounts','playerMovementScreens'].includes(key)?String(item.playerId||'')+':'+String(item.id||''):String(item.id||'');
+          ['playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens'].includes(key)?String(item.playerId||'')+':'+String(item.id||''):String(item.id||'');
         if(!id||id.includes('/')||seen.has(id))throw Error('Invalid or duplicate '+key+' ID: '+id);
         seen.add(id);
         return {...item,data:dzDecodeBackup(item.data)};
@@ -919,6 +925,9 @@
     for(const item of decoded.playerMovementScreens){
       if(!backupPlayers.has(item.playerId)||!window.DZ_MOVEMENT_SCREENING?.validRecord(item.data,item.id))
         throw Error('Invalid movement screening backup entry.');
+    }
+    for(const item of decoded.playerStrengthScreens){
+      if(!backupPlayers.has(item.playerId)||!window.DZ_WORKLOAD_STRENGTH?.validRecord(item.data,item.id))throw Error('Invalid strength screening backup entry.');
     }
     for(const item of decoded.playerEdits){
       if(!backupPlayers.has(item.playerId)||
@@ -1040,6 +1049,14 @@
             ...(['standard-v2','standard-v3'].includes(item.data.templateId)?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
             ...(item.data.templateId==='standard-v3'?{grip:item.data.grip,gripUnit:item.data.gripUnit,throwingHand:item.data.throwingHand}:{}),
             updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        });
+      }
+      for(const item of decoded.playerStrengthScreens){
+        const target=db.collection('players').doc(item.playerId).collection('strengthScreens').doc(item.id);
+        await db.runTransaction(async tx=>{
+          if((await tx.get(target)).exists)return;
+          const d=item.data;
+          tx.set(target,{date:d.date,title:d.title,values:d.values,unit:d.unit,grip:d.grip,gripUnit:d.gripUnit,revision:1,updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
       // Stage 3: create only missing reservations; never overwrite an existing code.
