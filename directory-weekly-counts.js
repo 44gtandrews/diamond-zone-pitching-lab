@@ -59,9 +59,10 @@ function mobilitySummary(doc,utils){
   if(!doc)return {notScreened:true};
   const data=doc.data();
   if(!utils.isStandard(data.templateId)||!utils.validRecord(data,doc.id))throw Error('Invalid standardized assessment');
-  return {date:data.date,title:data.title||'',groups:utils.templateGroups(data.templateId).map((g,i)=>({
-    name:g.name,label:mobilityLabels[i],...utils.totals(data.scores,g.start,g.count)
-  })),overall:utils.totals(data.scores,0,utils.scoreCount(data.templateId)),
+  const groups=utils.templateGroups(data.templateId).map((g,i)=>({name:g.name,label:mobilityLabels[i],...utils.totals(data.scores,g.start,g.count)}));
+  const scoredStrength=data.templateId===utils.NEW_ID?utils.strengthReport(data):null;
+  if(scoredStrength)groups.push({name:'Throwing-arm strength',label:'Strength',...scoredStrength});
+  return {date:data.date,title:data.title||'',groups,overall:utils.assessmentTotal(data),
     preScreenFlags:data.preScreen.filter(v=>v==='yes').length,
     unanswered:data.preScreen.filter(v=>v===null).length};
 }
@@ -220,7 +221,7 @@ function putMobility(row,summary){
   if(summary.overall.pain)notes.push(summary.overall.pain+' pain flag'+(summary.overall.pain===1?'':'s'));
   if(summary.preScreenFlags)notes.push(summary.preScreenFlags+' pre-screen flag'+(summary.preScreenFlags===1?'':'s'));
   if(summary.unanswered)notes.push(summary.unanswered+' pre-screen unanswered');
-  if(!summary.overall.complete)notes.push('Incomplete');
+  if(!summary.overall.complete)notes.push('Incomplete / reference needed');
   flags.textContent=notes.join(' · ');if(notes.length)meta.append(flags);
   const grid=document.createElement('div');grid.className='dz-mobility-grid';
   for(const group of summary.groups)grid.append(mobilityCell(group));
