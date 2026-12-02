@@ -143,6 +143,50 @@ const documentId=(date,id)=>isStandard(id)?id+'_'+date:date;
 const validPreScreen=values=>Array.isArray(values)&&values.length===3&&values.every(v=>v===null||v==='yes'||v==='no');
 const validForce=value=>value===null||(typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=10000);
 const validStrength=(values,unit)=>Array.isArray(values)&&values.length===10&&values.every(validForce)&&FORCE_UNITS.includes(unit)&&(unit!==''||values.every(v=>v===null));
+// Provisional coaching bands, not age norms, diagnosis or clearance. Reference is a prior same-side, same-exercise reading in lbf.
+const STRENGTH_KEYS=['ir','er','scaption','t','y','grip'];
+const STRENGTH_MAX=14;
+const strengthFactors={lbf:1,N:1/4.4482216152605,kgf:9.80665/4.4482216152605};
+const toLbf=(v,u)=>typeof v==='number'&&validForce(v)&&Object.hasOwn(strengthFactors,u)?v*strengthFactors[u]:null;
+function forceFor(d,key,hand){
+ const side=normalizeHand(hand)==='R'?1:normalizeHand(hand)==='L'?0:-1;if(side<0)return null;
+ if(key==='grip')return toLbf(d.grip?.[side],d.gripUnit);
+ if(Array.isArray(d.values)){const i=['er','ir','scaption','lateral','t','y'].indexOf(key);return i<0?null:toLbf(d.values[i*2+side],d.unit);}
+ const i=['ir','er','scaption','t','y'].indexOf(key);return i<0?null:toLbf(d.strength?.[i*2+side],d.forceUnit);
+}
+function referenceFor(date,hand,mobility,workload,keys=STRENGTH_KEYS){
+ const records=[...mobility.filter(d=>isStandard(d.templateId)),...workload].filter(d=>validDate(d.date)&&d.date<date).sort((a,b)=>a.date.localeCompare(b.date));
+ return keys.map(key=>{for(let i=records.length-1;i>=0;i--){const v=forceFor(records[i],key,hand);if(v!==null&&v>0)return Math.round(v*100)/100||null;}return null;});
+}
+function encodeReference(values){
+ if(!Array.isArray(values)||values.length!==6||values.some(v=>v!==null&&(!Number.isFinite(v)||v<=0||v>25000||Number(v.toFixed(2))!==v)))throw Error('Invalid strength reference');
+ return values.map(v=>v===null?'':String(v)).join(',');
+}
+function decodeReference(raw){
+ if(typeof raw!=='string'||raw.length>60)return null;
+ const tokens=raw.split(',');if(tokens.length!==6||tokens.some(v=>v!==''&&!/^(?:0|[1-9][0-9]{0,4})(?:[.][0-9]{1,2})?$/.test(v)))return null;
+ const values=tokens.map(v=>v===''?null:Number(v));
+ try{encodeReference(values);return values;}catch{return null;}
+}
+function forceGrade(value,baseline){
+ if(value===null||baseline===null||!Number.isFinite(value)||!Number.isFinite(baseline)||baseline<=0)return {score:null,detail:value===null?'Not tested':'Baseline needed'};
+ const ratio=value/baseline,change=(ratio-1)*100;
+ return {score:ratio>=.9?2:ratio>=.8?1:0,detail:(change>=0?'+':'')+change.toFixed(1)+'% vs '+baseline.toFixed(1)+' lbf reference'};
+}
+function balanceGrade(ir,er){
+ if(ir===null||er===null||!Number.isFinite(ir)||!Number.isFinite(er)||ir<=0)return {score:null,detail:'Both IR and ER needed'};
+ const ratio=er/ir;return {score:ratio>=.6?2:ratio>=.5?1:0,detail:(ratio*100).toFixed(1)+'% ER/IR · coaching reference'};
+}
+function strengthReport(d){
+ const ref=decodeReference(d.strengthReference)||Array(6).fill(null);
+ const values=STRENGTH_KEYS.map(key=>forceFor(d,key,d.throwingHand));
+ const grades=values.map((v,i)=>forceGrade(v,ref[i]));grades.push(balanceGrade(values[0],values[1]));
+ return {grades,...totals(grades.map(g=>g.score),0,7)};
+}
+function assessmentTotal(d){
+ const base=d.scores.slice();if(d.templateId===NEW_ID)base.push(...strengthReport(d).grades.map(g=>g.score));
+ return totals(base,0,base.length);
+}
 const validGrip=(values,unit)=>Array.isArray(values)&&values.length===2&&values.every(validForce)&&FORCE_UNITS.includes(unit)&&(unit!==''||values.every(v=>v===null));
 const choices=[[null,'— Not tested'],[2,'2 · Pass'],[1,'1 · Limited'],[0,'0 · Fail'],['P','P · Pain']];
 const allowedRole=role=>role==='admin'||role==='pitching_coach';
@@ -158,7 +202,8 @@ function blank(date,id=TEMPLATE_ID,hand=''){
  if(!validDate(date)||![TEMPLATE_ID,STANDARD_ID,CURRENT_ID,NEW_ID].includes(id))throw Error('Enter a valid screening date and template.');
  return {date,title:'',templateId:id,scores:Array(scoreCount(id)).fill(null),revision:0,
   ...(isStandard(id)?{preScreen:Array(3).fill(null),strength:Array(10).fill(null),forceUnit:id===NEW_ID?'lbf':'',measurements:Array(scoreCount(id)).fill(null)}:{}),
-  ...(hasGrip(id)?{grip:[null,null],gripUnit:id===NEW_ID?'lbf':'',throwingHand:normalizeHand(hand)}:{})};
+  ...(hasGrip(id)?{grip:[null,null],gripUnit:id===NEW_ID?'lbf':'',throwingHand:normalizeHand(hand)}:{}),
+  ...(id===NEW_ID?{strengthReference:',,,,,'}:{})};
 }
 function totals(scores,start,count){
  const selected=scores.slice(start,start+count);
@@ -169,9 +214,10 @@ function validRecord(d,id){
  return !!d&&[TEMPLATE_ID,STANDARD_ID,CURRENT_ID,NEW_ID].includes(d.templateId)&&validDate(d.date)&&id===documentId(d.date,d.templateId)
   &&validScores(d.scores,d.templateId)&&(!Object.prototype.hasOwnProperty.call(d,'title')||validTitle(d.title))&&Number.isInteger(d.revision)&&d.revision>=1
   &&(!isStandard(d.templateId)||validPreScreen(d.preScreen)&&validStrength(d.strength,d.forceUnit)&&(!Object.prototype.hasOwnProperty.call(d,'measurements')||decodeMeasurements(d.measurements,d.templateId)!==null))
-  &&(!hasGrip(d.templateId)||validGrip(d.grip,d.gripUnit)&&(d.templateId===NEW_ID?['L','R']:['','L','R']).includes(d.throwingHand)&&decodeMeasurements(d.measurements,d.templateId)!==null);
+  &&(!hasGrip(d.templateId)||validGrip(d.grip,d.gripUnit)&&(d.templateId===NEW_ID?['L','R']:['','L','R']).includes(d.throwingHand)&&decodeMeasurements(d.measurements,d.templateId)!==null)
+  &&(d.templateId!==NEW_ID||decodeReference(d.strengthReference)!==null);
 }
-const api={NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -180,7 +226,7 @@ const root=$('dz-screening');
 if(!root)return;
 const list=$('dz-screening-matrix'),status=$('dz-screening-status'),dateInput=$('dz-screening-date'),addButton=$('dz-screening-add'),templatePicker=$('dz-screening-template'),templateWrap=$('dz-screening-template-wrap');
 const permitted=()=>window.DZ_AUTHORIZED===true&&allowedRole(window.DZ_ROLE)&&!!window.DZ_SESSIONS_DB;
-let state={id:null,loaded:false,loading:false,columns:[],templateId:NEW_ID,hand:'',generation:0};
+let state={id:null,loaded:false,loading:false,columns:[],history:[],workload:[],templateId:NEW_ID,hand:'',generation:0};
 function localDate(){
  const d=new Date();
  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -197,7 +243,7 @@ function revealColumn(date){
  if(field){field.scrollIntoView({block:'nearest',inline:'center'});field.focus({preventScroll:true});}
 }
 function reset(){
- state={id:null,loaded:false,loading:false,columns:[],templateId:NEW_ID,hand:'',generation:state.generation+1};
+ state={id:null,loaded:false,loading:false,columns:[],history:[],workload:[],templateId:NEW_ID,hand:'',generation:state.generation+1};
  templatePicker.value=NEW_ID;templateWrap.hidden=true;
  root.hidden=true;list.replaceChildren();message('');
  addButton.disabled=true;dateInput.value=localDate();
@@ -223,6 +269,7 @@ function paintTotal(el,t){
  el.dataset.total=t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
  el.title=t.complete?'All tests scored':'Incomplete: blank and pain tests are not counted as failures';
 }
+function newAssessment(date){const col=blank(date,NEW_ID,state.hand);col.strengthReference=encodeReference(referenceFor(date,state.hand,state.history,state.workload));return {...col,dirty:false,saving:false};}
 function render(){
  if(!permitted()||!state.id){reset();return;}
  list.replaceChildren();
@@ -261,10 +308,17 @@ function render(){
    actions.append(discard);
   }
   th.append(label,actions);header.append(th);
-  colCells.push({col,save,label,totals:[]});
+  colCells.push({col,save,label,totals:[],strengthHints:[]});
  }
  thead.append(header);table.append(thead);
  const tbody=node('tbody');
+ function refreshStrength(cell){
+  if(!simplified)return;
+  const report=strengthReport(cell.col);
+  for(const {el,index,input} of cell.strengthHints){const g=report.grades[index];el.textContent=g.detail;el.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';if(input)input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}
+  if(cell.strengthTotal)paintTotal(cell.strengthTotal,report);
+  if(cell.assessmentTotal)paintTotal(cell.assessmentTotal,assessmentTotal(cell.col));
+ }
  const markDirty=cell=>{cell.col.dirty=true;cell.label.textContent='Unsaved';cell.save.disabled=false;};
  function groupHeader(name){
   const tr=node('tr','dz-screening-group'),th=node('th','dz-screening-label',name);
@@ -331,7 +385,7 @@ function render(){
      const rubric=standard?measurementRubric(test.name,cell.col.templateId,side,cell.col.throwingHand):null;
      const extra=[];
      let syncSuggestion=()=>{};
-     const updateTotals=()=>{for(const entry of cell.totals)paintTotal(entry.el,totals(cell.col.scores,entry.start,entry.count));};
+     const updateTotals=()=>{for(const entry of cell.totals)paintTotal(entry.el,totals(cell.col.scores,entry.start,entry.count));refreshStrength(cell);};
      if(rubric){
       const measure=node('input','dz-screening-force dz-screening-measurement');
       measure.type='number';measure.step='0.01';measure.min=String(rubric.min);measure.max=String(rubric.max);measure.inputMode='decimal';
@@ -419,9 +473,10 @@ function render(){
       if(!permitted()||cell.col.saving)return;
       const value=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;
       if(!validForce(value)){input.value=cell.col.strength[index]??'';message('Enter a nonnegative numeric device reading.',true);return;}
-      cell.col.strength[index]=value;markDirty(cell);
+      cell.col.strength[index]=value;markDirty(cell);refreshStrength(cell);
      });
-     sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side);
+     const hints=[];if(simplified&&side===cell.col.throwingHand){const hint=node('span','dz-strength-grade');hints.push(hint);cell.strengthHints.push({el:hint,index:i,input});}
+     sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side,hints);
     }
     td.append(pair);tr.append(td);
    }
@@ -438,11 +493,23 @@ function render(){
   const tr=rowWithLabel('Grip strength');
   for(const cell of colCells){const td=node('td','dz-screening-score-cell'),pair=node('div','dz-screening-pair');
    for(let i=0;i<2;i++){const side=i===0?'L':'R',input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=cell.col.grip[i]===null?'':String(cell.col.grip[i]);input.disabled=cell.col.saving||!cell.col.gripUnit;input.setAttribute('aria-label','Grip strength '+side+' on '+cell.col.date);
-    input.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;const value=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!validForce(value)){input.value=cell.col.grip[i]??'';message('Enter a nonnegative grip force reading.',true);return;}cell.col.grip[i]=value;markDirty(cell);});sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side);
+    input.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;const value=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!validForce(value)){input.value=cell.col.grip[i]??'';message('Enter a nonnegative grip force reading.',true);return;}cell.col.grip[i]=value;markDirty(cell);refreshStrength(cell);});const hints=[];if(simplified&&side===cell.col.throwingHand){const hint=node('span','dz-strength-grade');hints.push(hint);cell.strengthHints.push({el:hint,index:5,input});}sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side,hints);
    }
    td.append(pair);tr.append(td);
   }
   tbody.append(tr);
+ }
+ if(simplified){
+  const ratio=rowWithLabel('Throwing-arm ER / IR ratio');
+  const strengthRow=rowWithLabel('Strength total / 14');strengthRow.className='dz-screening-total';
+  const assessmentRow=rowWithLabel('Combined assessment / 60');assessmentRow.className='dz-screening-overall';
+  for(const cell of colCells){
+   const td=node('td','dz-screening-score-cell'),hint=node('span','dz-strength-grade');td.append(hint);ratio.append(td);cell.strengthHints.push({el:hint,index:6});
+   cell.strengthTotal=node('td','dz-screening-total-value');strengthRow.append(cell.strengthTotal);
+   cell.assessmentTotal=node('td','dz-screening-total-value');assessmentRow.append(cell.assessmentTotal);
+   refreshStrength(cell);
+  }
+  tbody.append(ratio,strengthRow,assessmentRow);
  }
  table.append(tbody);list.append(table);
 }
@@ -453,17 +520,18 @@ async function open(id){
  if(state.loaded||state.loading)return;
  const gen=state.generation;state.loading=true;addButton.disabled=true;message('Loading private screenings…');
  try{
-  const snap=await ref(id).get();
+  const [snap,workload]=await Promise.all([ref(id).get({source:'server'}),window.DZ_SESSIONS_DB.collection('players').doc(id).collection('strengthScreens').get({source:'server'})]);
   if(!current(id,gen))return;
-  const columns=[];
+  const columns=[],history=[];state.workload=[];
+  workload.forEach(doc=>{const d=doc.data();if(window.DZ_WORKLOAD_STRENGTH?.validRecord(d,doc.id))state.workload.push(d);});
   snap.forEach(doc=>{
    const data=doc.data();
-   if(validRecord(data,doc.id))columns.push({...data,title:data.title||'',scores:data.scores.slice(),...(isStandard(data.templateId)?{measurements:decodeMeasurements(data.measurements,data.templateId)||Array(scoreCount(data.templateId)).fill(null)}:{}),dirty:false,saving:false});
+   if(validRecord(data,doc.id)){history.push(data);columns.push({...data,title:data.title||'',scores:data.scores.slice(),...(isStandard(data.templateId)?{measurements:decodeMeasurements(data.measurements,data.templateId)||Array(scoreCount(data.templateId)).fill(null)}:{}),dirty:false,saving:false});}
    else throw Error('Unexpected screening template or invalid saved record. Contact an administrator.');
   });
-  state.columns=columns;
+  state.columns=columns;state.history=history;
   // No fake screening values are ever created for real athletes.
-  if(state.hand&&!columns.some(c=>c.templateId===NEW_ID))state.columns.push({...blank(localDate(),NEW_ID,state.hand),dirty:false,saving:false});
+  if(state.hand&&!columns.some(c=>c.templateId===NEW_ID))state.columns.push(newAssessment(localDate()));
   state.loaded=true;addButton.disabled=false;render();
   message('Private to administrators and pitching coaches. Name each assessment and save its column to retain the title and scores.');
  }catch(error){
@@ -477,7 +545,9 @@ async function saveColumn(col){
  const email=window.firebase?.auth().currentUser?.email;
  if(!email){message('Sign in again before saving.',true);return;}
  const target=ref(id).doc(documentId(col.date,col.templateId));
- const previous=col.revision,scores=col.scores.slice(),title=col.title.trim();col.saving=true;render();
+ const previous=col.revision,scores=col.scores.slice(),title=col.title.trim();
+ if(col.templateId===NEW_ID&&!previous)col.strengthReference=encodeReference(referenceFor(col.date,col.throwingHand,state.history,state.workload));
+ col.saving=true;render();
  try{
   await window.DZ_SESSIONS_DB.runTransaction(async tx=>{
    const snap=await tx.get(target);
@@ -485,10 +555,11 @@ async function saveColumn(col){
    tx.set(target,{date:col.date,title,templateId:col.templateId,scores,revision:previous+1,
     ...(isStandard(col.templateId)?{preScreen:col.preScreen.slice(),strength:col.strength.slice(),forceUnit:col.forceUnit,measurements:encodeMeasurements(col.measurements,col.templateId)}:{}),
     ...(hasGrip(col.templateId)?{grip:col.grip.slice(),gripUnit:col.gripUnit,throwingHand:col.throwingHand}:{}),
+    ...(col.templateId===NEW_ID?{strengthReference:col.strengthReference}:{}),
     updatedBy:email.toLowerCase(),updatedAt:window.firebase.firestore.FieldValue.serverTimestamp()});
   });
   if(!current(id,gen))return;
-  col.revision=previous+1;col.title=title;col.dirty=false;message('Saved screening for '+col.date+'.');
+  col.revision=previous+1;col.title=title;col.dirty=false;state.history=state.history.filter(d=>!(d.date===col.date&&d.templateId===col.templateId)).concat({...col,strength:col.strength?.slice(),grip:col.grip?.slice()});for(const draft of state.columns)if(draft.templateId===NEW_ID&&!draft.revision)draft.strengthReference=encodeReference(referenceFor(draft.date,draft.throwingHand,state.history,state.workload));message('Saved screening for '+col.date+'.');
  }catch(error){if(current(id,gen))message('Not saved: '+String(error.message||error),true);}
  finally{if(current(id,gen)){col.saving=false;render();}}
 }
@@ -498,7 +569,7 @@ addButton.addEventListener('click',()=>{
  const date=dateInput.value;
  if(!validDate(date)){message('Choose a valid screening date.',true);return;}
  if(state.columns.some(c=>c.date===date&&c.templateId===NEW_ID)){message('A screening already exists for '+date+'. Use this column, or choose a different assessment date to add another.',true);revealColumn(date);return;}
- state.columns.push({...blank(date,NEW_ID,state.hand),dirty:false,saving:false});render();message('Added '+date+'. Enter a title and scores, then save the column.');revealColumn(date);
+ state.columns.push(newAssessment(date));render();message('Added '+date+'. Enter a title and scores, then save the column.');revealColumn(date);
 });
 window.DZ_SCREENING_RESET=reset;
 window.DZ_SCREENING_ON_PLAYER=onPlayer;
