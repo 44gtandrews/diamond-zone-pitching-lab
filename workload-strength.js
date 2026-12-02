@@ -56,15 +56,20 @@ const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
 function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;$('dz-ws-grip-unit').value=state.draft.gripUnit;renderInputs();}
 function renderInputs(){
  const box=$('dz-ws-inputs');box.replaceChildren();const d=state.draft;if(!d)return;
+ const grading=window.DZ_MOVEMENT_SCREENING;
+ const refs=grading?.referenceFor(d.date,state.hand,state.mobility,state.workload,TESTS.map(t=>t.key))||[];
+ const hints=[];
+ const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}};
  const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','',state.hand==='L'?'Left · Throwing arm':state.hand==='R'?'Left · Optional':'Left'),node('span','',state.hand==='R'?'Right · Throwing arm':state.hand==='L'?'Right · Optional':'Right'));box.append(head);
  for(const [i,t] of TESTS.entries()){
   const row=node('div','dz-ws-row'),label=node('label','',t.label);label.title=t.guide;row.append(label);
   const grip=t.key==='grip',arr=grip?d.grip:d.values,unit=grip?d.gripUnit:d.unit;
   for(let side=0;side<2;side++){
    const index=grip?side:i*2+side,input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=arr[index]??'';input.disabled=state.saving||!unit;input.setAttribute('aria-label',t.label+' '+(side?'right':'left')+' ('+unit+')');
-   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;});row.append(input);
+   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
   }box.append(row);
  }
+ if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'));refreshGrades();}
  $('dz-ws-save').disabled=state.saving||!state.loaded;
  for(const id of ['dz-ws-date','dz-ws-title','dz-ws-unit','dz-ws-grip-unit'])$(id).disabled=state.saving||!state.loaded;
 }
