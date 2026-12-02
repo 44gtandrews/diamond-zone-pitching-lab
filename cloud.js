@@ -1050,6 +1050,7 @@
           tx.set(target,{date:item.data.date,title:item.data.title||'',templateId:item.data.templateId,scores:item.data.scores,revision:1,
             ...(['standard-v2','standard-v3','standard-v4'].includes(item.data.templateId)?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
             ...(['standard-v3','standard-v4'].includes(item.data.templateId)?{grip:item.data.grip,gripUnit:item.data.gripUnit,throwingHand:item.data.throwingHand}:{}),
+            ...(item.data.templateId==='standard-v4'?{strengthReference:item.data.strengthReference}:{}),
             updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
