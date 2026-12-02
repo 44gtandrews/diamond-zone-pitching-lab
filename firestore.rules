@@ -373,10 +373,10 @@ service cloud.firestore {
           && (!('measurements' in d) || validMeasurements(d.measurements))
           && d.scores.size() == 35)
           || (d.templateId in ['standard-v3','standard-v4'] && screenDate == d.templateId + '_' + d.date
-          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit','measurements','grip','gripUnit','throwingHand'])
+          && d.keys().hasOnly(['date','title','templateId','scores','revision','updatedBy','updatedAt','preScreen','strength','forceUnit','measurements','grip','gripUnit','throwingHand','strengthReference'])
           && d.keys().hasAll(['measurements','grip','gripUnit','throwingHand'])
-          && ((d.templateId == 'standard-v3' && validMeasurementsV3(d.measurements) && d.scores.size() == 33 && d.throwingHand in ['','L','R'])
-            || (d.templateId == 'standard-v4' && validMeasurementsV4(d.measurements) && d.scores.size() == 23 && d.throwingHand in ['L','R']))
+          && ((d.templateId == 'standard-v3' && !('strengthReference' in d) && validMeasurementsV3(d.measurements) && d.scores.size() == 33 && d.throwingHand in ['','L','R'])
+            || (d.templateId == 'standard-v4' && validMeasurementsV4(d.measurements) && d.scores.size() == 23 && d.throwingHand in ['L','R'] && d.strengthReference is string && d.strengthReference.size() <= 60 && d.strengthReference.matches('^(?:(?:(?:[1-9][0-9]{0,3}|1[0-9]{4}|2[0-4][0-9]{3})(?:[.][0-9]{1,2})?|25000(?:[.]0{1,2})?|0[.](?:0[1-9]|[1-9][0-9]?))?,){5}(?:(?:[1-9][0-9]{0,3}|1[0-9]{4}|2[0-4][0-9]{3})(?:[.][0-9]{1,2})?|25000(?:[.]0{1,2})?|0[.](?:0[1-9]|[1-9][0-9]?))?$')))
           && d.grip is list && d.grip.size() == 2
           && d.gripUnit in ['','N','kgf','lbf']
           && (d.gripUnit != '' || d.grip.hasOnly([null]))
@@ -418,7 +418,7 @@ service cloud.firestore {
       allow update: if validScreen()
         && request.resource.data.templateId == resource.data.templateId
         && (!('measurements' in resource.data) || 'measurements' in request.resource.data)
-        && (resource.data.templateId != 'standard-v4' || request.resource.data.throwingHand == resource.data.throwingHand)
+        && (resource.data.templateId != 'standard-v4' || (request.resource.data.throwingHand == resource.data.throwingHand && request.resource.data.strengthReference == resource.data.strengthReference))
         && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if isAdmin();
     }
