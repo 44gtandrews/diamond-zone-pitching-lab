@@ -171,11 +171,11 @@ function decodeReference(raw){
 function forceGrade(value,baseline){
  if(value===null||baseline===null||!Number.isFinite(value)||!Number.isFinite(baseline)||baseline<=0)return {score:null,detail:value===null?'Not tested':'Baseline needed'};
  const ratio=value/baseline,change=(ratio-1)*100;
- return {score:ratio>=.9?2:ratio>=.8?1:0,detail:(change>=0?'+':'')+change.toFixed(1)+'% vs '+baseline.toFixed(1)+' lbf reference'};
+ return {score:ratio+1e-9>=.9?2:ratio+1e-9>=.8?1:0,detail:(change>=0?'+':'')+change.toFixed(1)+'% vs '+baseline.toFixed(1)+' lbf reference'};
 }
 function balanceGrade(ir,er){
  if(ir===null||er===null||!Number.isFinite(ir)||!Number.isFinite(er)||ir<=0)return {score:null,detail:'Both IR and ER needed'};
- const ratio=er/ir;return {score:ratio>=.6?2:ratio>=.5?1:0,detail:(ratio*100).toFixed(1)+'% ER/IR · coaching reference'};
+ const ratio=er/ir;return {score:ratio+1e-9>=.6?2:ratio+1e-9>=.5?1:0,detail:(ratio*100).toFixed(1)+'% ER/IR · coaching reference'};
 }
 function strengthReport(d){
  const ref=decodeReference(d.strengthReference)||Array(6).fill(null);
@@ -546,9 +546,18 @@ async function saveColumn(col){
  if(!email){message('Sign in again before saving.',true);return;}
  const target=ref(id).doc(documentId(col.date,col.templateId));
  const previous=col.revision,scores=col.scores.slice(),title=col.title.trim();
- if(col.templateId===NEW_ID&&!previous)col.strengthReference=encodeReference(referenceFor(col.date,col.throwingHand,state.history,state.workload));
  col.saving=true;render();
  try{
+  // Reload earlier tests before freezing references, including workload saves
+  // made after this tab was opened. Never use unsaved drafts or same-day readings.
+  if(col.templateId===NEW_ID&&!previous){
+   const [ms,ws]=await Promise.all([ref(id).where('date','<',col.date).get({source:'server'}),window.DZ_SESSIONS_DB.collection('players').doc(id).collection('strengthScreens').where('date','<',col.date).get({source:'server'})]);
+   if(!current(id,gen))return;
+   const history=[],workload=[];
+   ms.forEach(doc=>{const d=doc.data();if(validRecord(d,doc.id))history.push(d);});
+   ws.forEach(doc=>{const d=doc.data();if(window.DZ_WORKLOAD_STRENGTH?.validRecord(d,doc.id))workload.push(d);});
+   col.strengthReference=encodeReference(referenceFor(col.date,col.throwingHand,history,workload));
+  }
   await window.DZ_SESSIONS_DB.runTransaction(async tx=>{
    const snap=await tx.get(target);
    if((snap.exists?snap.data().revision:0)!==previous)throw Error('This screening changed in another session. Reopen the player to reload before saving.');
