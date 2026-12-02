@@ -312,6 +312,18 @@ async function main(){
   await success('revised screen update saves grip',updateDoc(v3Ref(pitching),{...v3change,grip:[31,33]}));
   const v3latest=await assertSucceeds(getDocs(latestQuery(pitching)));
   assert.equal(v3latest.docs.find(d=>d.data().templateId.startsWith('standard-')).id,'standard-v3_2026-11-30');
+  const v4Ref=db=>doc(db,'players','player-a','movementScreens','standard-v4_2026-11-30');
+  const v4readings=Array.from({length:23},(_,i)=>i>=8&&i<=12||i>=21?null:40);
+  const v4={...v3,templateId:'standard-v4',scores:Array(23).fill(2),measurements:pack(v4readings),throwingHand:'L',strengthReference:'25,20,25,20,15,30',strength:[25,null,25,null,25,null,25,null,25,null],grip:[30,null],gripUnit:'lbf',updatedAt:serverTimestamp()};
+  await success('pitching coach saves simplified screen with nonthrowing strength absent',setDoc(v4Ref(pitching),v4));
+  await success('admin reads simplified screen',getDoc(v4Ref(admin)));
+  await denied('coach cannot read simplified screen',getDoc(v4Ref(coach)));
+  await denied('parent cannot read simplified screen',getDoc(v4Ref(parentA)));
+  await denied('strength reference cannot be rewritten',updateDoc(v4Ref(pitching),{...v3change,strengthReference:',,,,,'}));
+  await denied('simplified throwing side cannot be reassigned',updateDoc(v4Ref(pitching),{...v3change,throwingHand:'R'}));
+  await denied('simplified old measurement length rejected',updateDoc(v4Ref(pitching),{...v3change,measurements:pack(v3readings)}));
+  await success('simplified strength update valid',updateDoc(v4Ref(pitching),{...v3change,strength:Array(10).fill(26)}));
+  await success('admin deletes simplified fixture',deleteDoc(v4Ref(admin)));
   await success('admin deletes revised fixture',deleteDoc(v3Ref(admin)));
   await success('admin deletes latest test screening',deleteDoc(latestRef(admin)));
   await success('admin deletes test standardized screening',deleteDoc(standardRef(admin)));
@@ -333,6 +345,14 @@ async function main(){
   await denied('invalid strength revision rejected',updateDoc(strengthRef(pitching),{...strengthChange,revision:1}));
   await success('strength update preserves separate record',updateDoc(strengthRef(pitching),{...strengthChange,values:Array(12).fill(26)}));
   await success('admin deletes test strength screening',deleteDoc(strengthRef(admin)));
+
+  const handRef=db=>doc(db,'players','player-a');
+  await success('pitching coach can select profile throwing hand',updateDoc(handRef(pitching),{screeningHand:'L'}));
+  await denied('ordinary coach cannot set profile hand',updateDoc(handRef(coach),{screeningHand:'R'}));
+  await denied('parent cannot set profile hand',updateDoc(handRef(parentA),{screeningHand:'R'}));
+  await denied('invalid profile hand rejected',updateDoc(handRef(pitching),{screeningHand:'X'}));
+  await denied('hand change cannot alter identity',updateDoc(handRef(pitching),{screeningHand:'R',name:'Changed identity'}));
+  assert.equal((await getDoc(handRef(admin))).data().screeningHand,'L');
 
   // Manual profile is an actual empty aggregate, not a fabricated session.
   const manualProfile=(id,code,email)=>({id,publicId:code,name:'New Sample Player',ageNum:14,ageLabel:'14U',affiliation:'internal',

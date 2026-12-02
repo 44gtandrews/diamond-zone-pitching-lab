@@ -15,7 +15,7 @@ const force=v=>v===null||typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=10000
 const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 const validPair=(v,n,u)=>Array.isArray(v)&&v.length===n&&v.every(force)&&UNITS.includes(u)&&(u!==''||v.every(x=>x===null));
 function validRecord(d,id){return !!d&&validDate(id)&&d.date===id&&Number.isInteger(d.revision)&&d.revision>=1&&validPair(d.values,12,d.unit)&&validPair(d.grip,2,d.gripUnit)&&typeof d.title==='string'&&d.title.length<=120;}
-function blank(date){return {date,title:'',values:Array(12).fill(null),unit:'',grip:[null,null],gripUnit:'',revision:0};}
+function blank(date){return {date,title:'',values:Array(12).fill(null),unit:'lbf',grip:[null,null],gripUnit:'lbf',revision:0};}
 function reading(v,unit,to){return typeof v==='number'&&force(v)&&factor[unit]&&factor[to]?(unit===to?v:v*factor[unit]/factor[to]):null;}
 function series(workload,mobility,key,to='lbf'){
  const idx=TESTS.findIndex(t=>t.key===key),t=TESTS[idx];if(!t||!factor[to])return [];
@@ -26,7 +26,7 @@ function series(workload,mobility,key,to='lbf'){
  }
  for(const d of workload)if(validRecord(d,d.date))add(d,'Workload',key==='grip'?d.grip:d.values.slice(idx*2,idx*2+2),key==='grip'?d.gripUnit:d.unit,'workload_'+d.date);
  for(const d of mobility){
-  if(!['standard-v2','standard-v3'].includes(d.templateId)||!validDate(d.date))continue;
+  if(!['standard-v2','standard-v3','standard-v4'].includes(d.templateId)||!validDate(d.date))continue;
   if(key==='grip'){if(Array.isArray(d.grip))add(d,'Mobility',d.grip,d.gripUnit,d.templateId+'_'+d.date);}
   else if(t.index!==null&&Array.isArray(d.strength))add(d,'Mobility',d.strength.slice(t.index,t.index+2),d.forceUnit,d.templateId+'_'+d.date);
  }
@@ -51,20 +51,25 @@ function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMont
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function message(t,error=false){$('dz-ws-status').textContent=t;$('dz-ws-status').classList.toggle('cloud-error',error);}
 function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
-function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
+function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||normalizeHand(p.screeningHand)||normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
 const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
 function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;$('dz-ws-grip-unit').value=state.draft.gripUnit;renderInputs();}
 function renderInputs(){
  const box=$('dz-ws-inputs');box.replaceChildren();const d=state.draft;if(!d)return;
- const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','','Left'),node('span','','Right'));box.append(head);
+ const grading=window.DZ_MOVEMENT_SCREENING;
+ const refs=grading?.referenceFor(d.date,state.hand,state.mobility,state.workload,TESTS.map(t=>t.key))||[];
+ const hints=[];
+ const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}};
+ const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','',state.hand==='L'?'Left · Throwing arm':state.hand==='R'?'Left · Optional':'Left'),node('span','',state.hand==='R'?'Right · Throwing arm':state.hand==='L'?'Right · Optional':'Right'));box.append(head);
  for(const [i,t] of TESTS.entries()){
   const row=node('div','dz-ws-row'),label=node('label','',t.label);label.title=t.guide;row.append(label);
   const grip=t.key==='grip',arr=grip?d.grip:d.values,unit=grip?d.gripUnit:d.unit;
   for(let side=0;side<2;side++){
    const index=grip?side:i*2+side,input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=arr[index]??'';input.disabled=state.saving||!unit;input.setAttribute('aria-label',t.label+' '+(side?'right':'left')+' ('+unit+')');
-   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;});row.append(input);
+   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
   }box.append(row);
  }
+ if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'));refreshGrades();}
  $('dz-ws-save').disabled=state.saving||!state.loaded;
  for(const id of ['dz-ws-date','dz-ws-title','dz-ws-unit','dz-ws-grip-unit'])$(id).disabled=state.saving||!state.loaded;
 }
@@ -129,6 +134,6 @@ async function save(){
 $('dz-ws-date').addEventListener('change',()=>{if(!permitted()||!state.loaded||state.saving)return;const date=$('dz-ws-date').value;if(!validDate(date))return;if(state.draft&&!window.confirm('Switch assessment date? Unsaved changes will be discarded.')){$('dz-ws-date').value=state.draft.date;return;}loadDraft(date);});
 for(const [id,key,arr] of [['dz-ws-unit','unit','values'],['dz-ws-grip-unit','gripUnit','grip']])$(id).addEventListener('change',()=>{if(!permitted()||!state.draft||state.saving)return;const val=$(id).value;if(state.draft[arr].some(v=>v!==null)&&(!val||!window.confirm('Change unit label? Existing readings will not be converted.'))){$(id).value=state.draft[key];return;}state.draft[key]=val;renderInputs();});
 $('dz-ws-save').addEventListener('click',()=>void save());
-$('dz-ws-hand').addEventListener('change',()=>{if(!permitted()||!state.id)return;state.hand=normalizeHand($('dz-ws-hand').value);renderChart();});$('dz-ws-chart-unit').addEventListener('change',renderChart);
+$('dz-ws-hand').addEventListener('change',()=>{if(!permitted()||!state.id)return;state.hand=normalizeHand($('dz-ws-hand').value);renderInputs();renderChart();});$('dz-ws-chart-unit').addEventListener('change',renderChart);
 window.DZ_WORKLOAD_STRENGTH_RESET=reset;window.DZ_WORKLOAD_STRENGTH_ON_PLAYER=onPlayer;window.DZ_WORKLOAD_STRENGTH_OPEN=open;reset();
 })();

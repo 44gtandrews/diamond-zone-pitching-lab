@@ -683,16 +683,17 @@
     // An atomic batch prevents a partially deleted profile. We intentionally
     // retain the anonymous /playerCodes/{code} reservation as a permanent
     // tombstone, so an old share link cannot be assigned to a different athlete.
-    const [sections,sessions,screenings]=await Promise.all([
+    const [sections,sessions,screenings,strengthScreens]=await Promise.all([
       db.collection('playerEdits').doc(id).collection('sections').get(),
       ref.collection('sessions').get(),
-      ref.collection('movementScreens').get()
+      ref.collection('movementScreens').get(),ref.collection('strengthScreens').get()
     ]);
-    if(sections.size+sessions.size+screenings.size>450)throw Error('Large player/session history: contact an administrator to safely remove it in multiple batches.');
+    if(sections.size+sessions.size+screenings.size+strengthScreens.size>450)throw Error('Large player/session history: contact an administrator to safely remove it in multiple batches.');
     const batch=db.batch();
     sections.forEach(doc=>batch.delete(doc.ref));
     sessions.forEach(doc=>batch.delete(doc.ref));
     screenings.forEach(doc=>batch.delete(doc.ref));
+    strengthScreens.forEach(doc=>batch.delete(doc.ref));
     batch.delete(ref);
     await batch.commit();
     const wasOpenProfile=window.DZ_CURRENT_PLAYER()===id;
@@ -718,6 +719,7 @@
        p.name.length>140||typeof p.ageLabel!=='string'||!Number.isInteger(p.ageNum)||
        !Number.isInteger(p.sessions)||p.sessions<0||!['aggregate','raw'].includes(p.dataType)||
        !(Array.isArray(p.pitches)||Array.isArray(p.rawPitches))) throw Error('Invalid player: '+String(p&&p.id));
+    if(p.screeningHand!==undefined&&!['L','R'].includes(p.screeningHand))throw Error('Invalid throwing hand: '+p.name);
     if(p.dataType==='raw'&&(p.sessions<1||!Array.isArray(p.rawPitches)||!p.rawPitches.length))throw Error('Raw pitch list missing: '+p.name);
     if(p.dataType==='aggregate'&&(!Array.isArray(p.pitches)||(!dzNoTrackman(p)&&(p.sessions<1||!p.pitches.length))))throw Error('Pitch summaries missing: '+p.name);
   }
@@ -1046,8 +1048,9 @@
           const current=await tx.get(target);
           if(current.exists)return;
           tx.set(target,{date:item.data.date,title:item.data.title||'',templateId:item.data.templateId,scores:item.data.scores,revision:1,
-            ...(['standard-v2','standard-v3'].includes(item.data.templateId)?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
-            ...(item.data.templateId==='standard-v3'?{grip:item.data.grip,gripUnit:item.data.gripUnit,throwingHand:item.data.throwingHand}:{}),
+            ...(['standard-v2','standard-v3','standard-v4'].includes(item.data.templateId)?{preScreen:item.data.preScreen,strength:item.data.strength,forceUnit:item.data.forceUnit,...(typeof item.data.measurements==='string'?{measurements:item.data.measurements}:{})}:{}),
+            ...(['standard-v3','standard-v4'].includes(item.data.templateId)?{grip:item.data.grip,gripUnit:item.data.gripUnit,throwingHand:item.data.throwingHand}:{}),
+            ...(item.data.templateId==='standard-v4'?{strengthReference:item.data.strengthReference}:{}),
             updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
