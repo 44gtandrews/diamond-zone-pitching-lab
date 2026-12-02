@@ -48,4 +48,6 @@ assert.ok(js.includes("collection('movementScreens').get({source:'server'})"));
 assert.ok(js.includes('runTransaction'));
 assert.ok(cloud.includes('playerStrengthScreens'));
 assert.ok(stage.includes('workload-strength.js'));
+assert.ok(js.includes('grading.referenceFor')||js.includes('grading?.referenceFor'));
+assert.ok(js.includes('grading.forceGrade'));
 console.log('Workload strength tests passed: exercise mapping, unit conversion, missing values, same-day sources and private save wiring.');
