@@ -316,8 +316,8 @@ function formatTotal(t){
  const base=t.points+' / '+t.max;
  return t.complete?base:base+' · '+t.scored+'/'+t.count+' scored'+(t.pain?' · '+t.pain+' pain':'');
 }
-function paintTotal(el,t){
- const main=node('strong','dz-screening-total-points',!t.scored&&!t.pain?'—':t.points+' / '+t.max);
+function paintTotal(el,t,gradedOnly=false){
+ const main=node('strong','dz-screening-total-points',!t.scored&&!t.pain?'—':t.points+' / '+(gradedOnly&&!t.complete?2*t.scored:t.max));
  const detail=node('span','dz-screening-total-detail',t.complete?'All '+t.count+' scored':t.scored+'/'+t.count+' scored'+(t.pain?' · '+t.pain+' pain':''));
  el.replaceChildren(main,detail);
  el.dataset.total=t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
@@ -371,7 +371,7 @@ function render(){
   const col=cell.col;col.baselineReference=initialReference(col.date,col.throwingHand,state.history.filter(d=>!(d.date===col.date&&d.templateId===NEW_ID&&!col.projectedFrom)).concat(col),state.workload);
   const report=strengthReport(col);
   for(const {el,index,input} of cell.strengthHints){const g=report.grades[index];el.textContent=g.detail;el.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';if(input)input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}
-  if(cell.strengthTotal)paintTotal(cell.strengthTotal,report);
+  if(cell.strengthTotal)paintTotal(cell.strengthTotal,report,true);
   if(cell.assessmentTotal)paintTotal(cell.assessmentTotal,assessmentTotal(cell.col));
  }
  const markDirty=cell=>{cell.col.dirty=true;cell.label.textContent='Unsaved';cell.save.disabled=false;};
