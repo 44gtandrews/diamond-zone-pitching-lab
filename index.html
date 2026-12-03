@@ -2228,6 +2228,10 @@
   .dz-screening-force[data-strength-grade="2"]{border-color:#5CC78C;background:#154D39;color:#B8F7CC}
   .dz-screening-force[data-strength-grade="1"]{border-color:#E0B84A;background:#59451A;color:#FFE6A1}
   .dz-screening-force[data-strength-grade="0"]{border-color:#E67575;background:#59272A;color:#FFD0D0}
+  .dz-ws-score-history{margin:12px 0 22px;padding:12px;border:1px solid #37505A;border-radius:6px;background:#142B35}
+  .dz-ws-score-history svg{display:block;width:100%;height:auto;max-height:280px}
+  .dz-ws-score-summary{display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:#AAC4CB;font-size:12px;margin-bottom:8px}
+  .dz-ws-score-summary strong{font:800 26px Inter,sans-serif;color:#65D5DB}
   .dz-ws-strength-field{min-width:0;display:flex;flex-direction:column;gap:2px}
   .dz-profile-hand{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0;color:#D1E5E9;font-size:12px}
   .dz-profile-hand[hidden]{display:none!important}
@@ -2821,7 +2825,7 @@
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
         <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Historical assessments are shown in this same layout, recalculated from compatible saved readings. Converted columns are read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
-        <p class="dz-screening-help">Strength coaching colors: green ≥90% of prior same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. These are provisional review bands, not age norms or injury-risk thresholds. References from earlier saved tests are frozen at first save. Use identical setup and test conditions.</p>
+        <p class="dz-screening-help">Strength coaching colors: green ≥90% of initial same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. The first full assessment establishes each measured exercise baseline; if unavailable, the first Workload reading does. These are provisional monitoring bands, not age norms or injury-risk thresholds. Use identical setup and test conditions.</p>
         <p class="dz-screening-help">Hover over a test name or open its Scoring key for provisional coaching targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
         <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
@@ -2884,7 +2888,8 @@
         <p class="cloud-status" id="dz-ws-status" role="status" aria-live="polite"></p>
         <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to hide or show that exercise. Compare only equivalent test positions and protocols.</p>
           <div class="dz-screening-controls"><label>Throwing arm<select id="dz-ws-hand"><option value="">Select arm</option><option value="R">Right</option><option value="L">Left</option></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>
-          <div id="dz-ws-chart"></div><div id="dz-ws-history" class="dz-screening-scroll"></div>
+          <div id="dz-ws-score-history" class="dz-ws-score-history" aria-label="Strength score history"></div>
+          <h3>Raw exercise strength</h3><div id="dz-ws-chart"></div><div id="dz-ws-history" class="dz-screening-scroll"></div>
         </div>
       </section>
     </div>
