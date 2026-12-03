@@ -100,8 +100,9 @@ function renderScoreHistory(){
   if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'#65D5DB','stroke-width':2.5}));
   const point=svg('circle',{cx:x,cy:y,r:5,fill:'#65D5DB'});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/14'));chart.append(point);prev={x,y,date:d.date};
  }
- if(data.some(d=>d.complete))box.append(chart);
- else box.append(node('p','dz-screening-empty','Complete all seven grading components to plot a comparable /14 score. Partial scores are listed below.'));
+ for(const d of data.filter(d=>!d.complete&&d.scored)){const point=svg('circle',{cx:X(d),cy:Y(14*d.points/(2*d.scored)),r:5,fill:'#142B35',stroke:'#F4B76A','stroke-width':2});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/'+(2*d.scored)+' graded points · partial (normalized for display)'));chart.append(point);}
+ if(data.some(d=>d.scored))box.append(chart);
+ box.append(node('p','dz-screening-empty','Teal line: complete /14 scores. Hollow orange points: partial scores scaled to /14 for display only; not connected to the complete trend.'));
  const table=node('table','dz-ws-history-table'),thead=node('thead'),head=node('tr');for(const label of ['Date','Source','Score (graded)','Coverage'])head.append(node('th','',label));thead.append(head);table.append(thead);
  const tb=node('tbody');for(const d of data.slice().reverse()){const tr=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.scored?d.points+'/'+2*d.scored:'—',d.scored+'/7'+(d.complete?'':' · partial')])tr.append(node('td','',value));tb.append(tr);}table.append(tb);box.append(table);
 }
