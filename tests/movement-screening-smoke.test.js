@@ -238,4 +238,19 @@ const baseline=m.projectHistoryRecord(old,'R',[old,earlier],[]);
 assert.deepEqual(m.decodeReference(baseline.strengthReference),[30,18,20,10,8,null]);
 assert.equal(m.strengthReport(baseline).points,12); // 5 prior exercises + ER/IR; no grip
 assert.equal(m.strengthReport(baseline).scored,6);
+// Fixed baseline includes the initial assessment itself, rather than the latest test.
+const firstFull={...strengthData,date:'2026-11-20',strength:[30,null,18,null,20,null,10,null,8,null],grip:[50,null]};
+const laterFull={...firstFull,date:'2026-11-24',strength:[40,null,24,null,25,null,15,null,12,null],grip:[60,null]};
+const newQuick={date:'2026-12-01',values:[15,null,24,null,17,null,25,null,8,null,6,null],unit:'lbf',grip:[40,null],gripUnit:'lbf'};
+assert.deepEqual(m.initialReference(firstFull.date,'L',[firstFull,laterFull],[newQuick]),[30,18,20,10,8,50]);
+assert.deepEqual(m.initialReference(newQuick.date,'L',[laterFull,firstFull],[newQuick]),[30,18,20,10,8,50]);
+assert.equal(m.baselineReport(firstFull,'L',[firstFull,laterFull],[]).points,14);
+assert.equal(m.baselineReport(firstFull,'L',[firstFull,laterFull],[]).complete,true);
+assert.deepEqual(m.baselineReport(newQuick,'L',[firstFull,laterFull],[newQuick]).grades.map(g=>g.score),[1,1,1,1,0,1,2]);
+assert.equal(m.baselineReport(newQuick,'L',[firstFull,laterFull],[newQuick]).points,7);
+assert.equal(m.initialReference('2026-11-19','L',[firstFull],[])[0],null);
+assert.equal(m.initialReference(newQuick.date,'L',[firstFull],[newQuick],['lateral'])[0],25);
+assert.equal(m.strengthReport(m.projectHistoryRecord(firstFull,'L',[firstFull],[])).points,14);
+assert.equal(m.projectHistoryRecord(firstFull,'L',[firstFull],[]).strengthReference,firstFull.strengthReference);
+assert.equal(m.baselineReport({...firstFull,grip:[null,null]},'L',[{...firstFull,grip:[null,null]}],[]).scored,6);
 console.log('Movement screening tests passed: scores, body-area totals, missing and pain handling, private UI, backup and stale-load guards.');
