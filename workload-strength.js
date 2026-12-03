@@ -39,7 +39,12 @@ function dominantSeries(workload,mobility,hand,unit='lbf'){
  if(!side)return [];
  return TESTS.map((t,i)=>({...t,color:COLORS[i],points:series(workload,mobility,t.key,unit).map(d=>({...d,value:d[side]}))}));
 }
-const api={TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries};
+function scoreHistory(workload,mobility,hand,grading){
+ if(!normalizeHand(hand)||!grading)return [];
+ const records=[...mobility.filter(d=>grading.isStandard(d.templateId)).map(d=>({d,source:'Mobility',id:d.templateId+'_'+d.date})),...workload.filter(d=>validRecord(d,d.date)).map(d=>({d,source:'Workload',id:'workload_'+d.date}))];
+ return records.filter(({d})=>grading.STRENGTH_KEYS.some(key=>grading.forceFor(d,key,hand)!==null)).map(({d,source,id})=>({date:d.date,title:d.title||'',source,id,...grading.baselineReport(d,hand,mobility,workload)})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+}
+const api={scoreHistory,TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_WORKLOAD_STRENGTH=api;
@@ -50,16 +55,16 @@ const current=(id,n)=>permitted()&&state.id===id&&state.nonce===n;
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function message(t,error=false){$('dz-ws-status').textContent=t;$('dz-ws-status').classList.toggle('cloud-error',error);}
-function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
+function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',hiddenTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-score-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
 function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||normalizeHand(p.screeningHand)||normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
 const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
 function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;$('dz-ws-grip-unit').value=state.draft.gripUnit;renderInputs();}
 function renderInputs(){
  const box=$('dz-ws-inputs');box.replaceChildren();const d=state.draft;if(!d)return;
  const grading=window.DZ_MOVEMENT_SCREENING;
- const refs=grading?.referenceFor(d.date,state.hand,state.mobility,state.workload,TESTS.map(t=>t.key))||[];
+ const refs=()=>grading?.initialReference(d.date,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d),TESTS.map(t=>t.key))||[];
  const hints=[];
- const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}};
+ const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs()[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}const total=box.querySelector('.dz-ws-draft-score');if(total){const report=grading.baselineReport(d,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d));total.textContent='Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial');total.dataset.total=!report.complete?'partial':report.points===14?'pass':report.points>=7?'limited':'fail';}};
  const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','',state.hand==='L'?'Left · Throwing arm':state.hand==='R'?'Left · Optional':'Left'),node('span','',state.hand==='R'?'Right · Throwing arm':state.hand==='L'?'Right · Optional':'Right'));box.append(head);
  for(const [i,t] of TESTS.entries()){
   const row=node('div','dz-ws-row'),label=node('label','',t.label);label.title=t.guide;row.append(label);
@@ -69,13 +74,39 @@ function renderInputs(){
    input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!force(v)){input.value=arr[index]??'';message('Enter a nonnegative force reading.',true);return;}arr[index]=v;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
   }box.append(row);
  }
- if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'));refreshGrades();}
+ if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'),node('div','dz-strength-grade dz-ws-draft-score'));refreshGrades();}
  $('dz-ws-save').disabled=state.saving||!state.loaded;
  for(const id of ['dz-ws-date','dz-ws-title','dz-ws-unit','dz-ws-grip-unit'])$(id).disabled=state.saving||!state.loaded;
 }
 const svgNS='http://www.w3.org/2000/svg';
 function svg(tag,attrs,text){const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=text;return e;}
+function renderScoreHistory(){
+ const box=$('dz-ws-score-history');box.replaceChildren();
+ const data=scoreHistory(state.workload,state.mobility,state.hand,window.DZ_MOVEMENT_SCREENING);
+ if(!state.hand||!data.length){box.append(node('p','dz-screening-empty',state.hand?'No saved strength scores yet.':'Select the throwing arm to display strength scores.'));return;}
+ const last=data[data.length-1],summary=node('div','dz-ws-score-summary');
+ const strong=node('strong','',last.scored?last.points+'/'+(2*last.scored):'—');
+ summary.append(strong,node('span','','Latest strength score · '+last.scored+'/7 graded · '+last.date));box.append(summary);
+ const W=720,H=240,x0=48,x1=685,y0=20,y1=190;
+ const dates=[...new Set(data.map(d=>d.date))],first=Date.parse(dates[0]+'T12:00:00Z'),lastTime=Date.parse(dates[dates.length-1]+'T12:00:00Z'),range=lastTime-first;
+ const X=d=>range?x0+(Date.parse(d.date+'T12:00:00Z')-first)/range*(x1-x0):(x0+x1)/2,Y=v=>y1-v/14*(y1-y0);
+ const chart=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'Strength score over time, out of fourteen; incomplete assessments shown separately'});
+ for(const v of [0,2,4,6,8,10,12,14]){const y=Y(v);chart.append(svg('line',{x1:x0,y1:y,x2:x1,y2:y,stroke:'#37505A'}),svg('text',{x:x0-8,y:y+4,'text-anchor':'end',fill:'#AAC4CB','font-size':11},v));}
+ const step=Math.max(1,Math.ceil(dates.length/5));for(let i=0;i<dates.length;i++)if(i%step===0||i===dates.length-1)chart.append(svg('text',{x:X({date:dates[i]}),y:212,'text-anchor':'middle',fill:'#AAC4CB','font-size':10},dates[i]));
+ let prev=null;
+ for(const d of data){
+  if(!d.complete){prev=null;continue;}
+  const x=X(d),y=Y(d.points);
+  if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'#65D5DB','stroke-width':2.5}));
+  const point=svg('circle',{cx:x,cy:y,r:5,fill:'#65D5DB'});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/14'));chart.append(point);prev={x,y,date:d.date};
+ }
+ if(data.some(d=>d.complete))box.append(chart);
+ else box.append(node('p','dz-screening-empty','Complete all seven grading components to plot a comparable /14 score. Partial scores are listed below.'));
+ const table=node('table','dz-ws-history-table'),thead=node('thead'),head=node('tr');for(const label of ['Date','Source','Score (graded)','Coverage'])head.append(node('th','',label));thead.append(head);table.append(thead);
+ const tb=node('tbody');for(const d of data.slice().reverse()){const tr=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.scored?d.points+'/'+2*d.scored:'—',d.scored+'/7'+(d.complete?'':' · partial')])tr.append(node('td','',value));tb.append(tr);}table.append(tb);box.append(table);
+}
 function renderChart(){
+ renderScoreHistory();
  const box=$('dz-ws-chart'),history=$('dz-ws-history');box.replaceChildren();history.replaceChildren();
  const unit=$('dz-ws-chart-unit').value,hand=state.hand,seriesList=dominantSeries(state.workload,state.mobility,hand,unit);
  if(!hand){box.append(node('p','dz-screening-empty','Select the player’s throwing arm to display strength history. No side is assumed.'));return;}
