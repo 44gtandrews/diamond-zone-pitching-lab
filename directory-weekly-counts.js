@@ -77,8 +77,7 @@ async function loadPlayerMobility(db,id,utils,hand='',strengthUtils){
     const page=await (cursor?ordered.startAfter(cursor):ordered).limit(8).get({source:'server'});
     const latest=page.docs.find(doc=>utils.isStandard(doc.data().templateId));
     if(latest){
-      if(latest.data().templateId===utils.NEW_ID)return mobilitySummary(latest,utils);
-      // Older assessments need earlier strength readings to project the new score.
+      // All assessments use the earliest full-screen reference, not the rolling reference stored by older builds.
       const [earlier,workload]=await Promise.all([ref.where('date','<',latest.data().date).get({source:'server'}),db.collection('players').doc(id).collection('strengthScreens').where('date','<',latest.data().date).get({source:'server'})]);
       const history=earlier.docs.filter(d=>utils.validRecord(d.data(),d.id)).map(d=>d.data());
       const strength=workload.docs.filter(d=>strengthUtils?.validRecord(d.data(),d.id)).map(d=>d.data());
@@ -206,7 +205,7 @@ function mobilityCell(t,overall=false){
   cell.className='dz-mobility-cell'+(overall?' dz-mobility-total':'');
   cell.dataset.total=mobilityBand(t);
   const name=document.createElement('small');name.textContent=overall?'Overall':t.label;
-  const score=document.createElement('strong');score.textContent=!t.scored&&!t.pain?'—':t.points+'/'+t.max;
+  const score=document.createElement('strong');score.textContent=!t.scored&&!t.pain?'—':t.points+'/'+(t.label==='Strength'&&!t.complete?2*t.scored:t.max);
   const detail=document.createElement('small');
   detail.textContent=t.pain?t.pain+' pain · '+t.scored+'/'+t.count:t.complete?'Complete':t.scored+'/'+t.count+' scored';
   cell.title=(overall?'Overall':t.name)+' · '+detail.textContent;

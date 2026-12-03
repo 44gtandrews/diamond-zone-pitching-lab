@@ -27,6 +27,8 @@ assert.equal(simplified.overall.points,46);assert.equal(simplified.overall.max,6
 const scored={...v4,strength:[30,null,18,null,20,null,10,null,8,null],grip:[50,null],strengthReference:'30,18,20,10,8,50'};
 const scoredSummary=directory.mobilitySummary({id:screen.documentId(scored.date,scored.templateId),data:()=>scored},screen);
 assert.equal(scoredSummary.groups[4].points,14);assert.equal(scoredSummary.overall.points,60);assert.equal(scoredSummary.overall.complete,true);
+const baselineSummary=directory.mobilitySummary({id:screen.documentId(scored.date,scored.templateId),data:()=>({...scored,strengthReference:',,,,,'})},screen);
+assert.equal(baselineSummary.groups[4].points,14);assert.equal(baselineSummary.overall.points,60);
 const partial=directory.mobilitySummary(saved('2026-11-30',[2,0,'P',...Array(32).fill(null)],'<unsafe>',['yes',null,'no']),screen,'L');
 assert.equal(partial.overall.points,2);
 assert.equal(partial.overall.scored,1);
