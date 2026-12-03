@@ -2440,7 +2440,7 @@
         </section>
         <section class="dz-scouting-key" id="dz-mobility-legend" aria-labelledby="dz-mobility-legend-heading" hidden>
           <div class="dz-scouting-key-heading"><h2 id="dz-mobility-legend-heading">Mobility Screening</h2><span class="dz-scouting-age-label">PRIVATE STAFF VIEW</span></div>
-          <p>Latest saved standardized assessment by date. Current assessment: 46 mobility + 14 strength points (60 total). Prior movement-only templates: 66 or 70. Compare scores only within the same template. Gray indicates incomplete testing or no comparable reference; pre-screen flags remain separate.</p>
+          <p>Latest saved standardized assessment by date. All standardized assessments are shown on the current 60-point scale (46 mobility + 14 strength). Older compatible tests are converted for display, with original records retained. Gray indicates incomplete testing or no comparable reference; pre-screen flags remain separate.</p>
           <div class="dz-week-legend-list">
             <div><span class="dz-mobility-legend-chip" data-total="pass">Full</span> All tests scored 2</div>
             <div><span class="dz-mobility-legend-chip" data-total="limited">Mixed</span> Complete, at least half the points</div>
@@ -2814,14 +2814,13 @@
           <span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span>
         </div>
         <div class="dz-screening-controls">
-          <label id="dz-screening-template-wrap" hidden>Template<select id="dz-screening-template"><option value="standard-v4">Current assessment · /60</option><option value="standard-v3">Prior standard · /66</option><option value="standard-v2">Prior standard · /70</option><option value="example-v1">Legacy example screenings</option></select></label>
           <label>Assessment date<input type="date" id="dz-screening-date"></label>
           <button type="button" class="dz-screening-action" id="dz-screening-add" disabled>+ New screening</button>
         </div>
         <div class="dz-screening-legend" aria-label="Screening score key">
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
-        <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Current assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Prior templates remain movement-only. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
+        <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Historical assessments are shown in this same layout, recalculated from compatible saved readings. Converted columns are read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
         <p class="dz-screening-help">Strength coaching colors: green ≥90% of prior same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. These are provisional review bands, not age norms or injury-risk thresholds. References from earlier saved tests are frozen at first save. Use identical setup and test conditions.</p>
         <p class="dz-screening-help">Hover over a test name or open its Scoring key for provisional coaching targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>

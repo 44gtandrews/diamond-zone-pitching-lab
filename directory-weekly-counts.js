@@ -55,18 +55,19 @@ async function loadPlayerWeek(db,id,days,utils){
 // The directory uses the same scoring and completeness semantics as the private sheet.
 const mobilityAllowed=role=>role==='admin'||role==='pitching_coach';
 const mobilityLabels=['Shoulder','Elbow','T-Spine','Hips','Ankle','Lumbopelvic'];
-function mobilitySummary(doc,utils){
+function mobilitySummary(doc,utils,hand='',history=[],workload=[]){
   if(!doc)return {notScreened:true};
-  const data=doc.data();
-  if(!utils.isStandard(data.templateId)||!utils.validRecord(data,doc.id))throw Error('Invalid standardized assessment');
+  const original=doc.data();
+  if(!utils.isStandard(original.templateId)||!utils.validRecord(original,doc.id))throw Error('Invalid standardized assessment');
+  const data=utils.projectHistoryRecord(original,hand,history,workload);
   const groups=utils.templateGroups(data.templateId).map((g,i)=>({name:g.name,label:mobilityLabels[i],...utils.totals(data.scores,g.start,g.count)}));
   const scoredStrength=data.templateId===utils.NEW_ID?utils.strengthReport(data):null;
   if(scoredStrength)groups.push({name:'Throwing-arm strength',label:'Strength',...scoredStrength});
-  return {date:data.date,title:data.title||'',groups,overall:utils.assessmentTotal(data),
+  return {date:data.date,title:data.title||'',groups,overall:utils.assessmentTotal(data),converted:!!data.projectedFrom,handUnknown:!data.throwingHand,
     preScreenFlags:data.preScreen.filter(v=>v==='yes').length,
     unanswered:data.preScreen.filter(v=>v===null).length};
 }
-async function loadPlayerMobility(db,id,utils){
+async function loadPlayerMobility(db,id,utils,hand='',strengthUtils){
   // Descending date uses the standard single-field index. Page past any newer
   // legacy example assessments without reading unrelated players' records.
   const ref=db.collection('players').doc(id).collection('movementScreens');
@@ -75,7 +76,14 @@ async function loadPlayerMobility(db,id,utils){
   while(true){
     const page=await (cursor?ordered.startAfter(cursor):ordered).limit(8).get({source:'server'});
     const latest=page.docs.find(doc=>utils.isStandard(doc.data().templateId));
-    if(latest)return mobilitySummary(latest,utils);
+    if(latest){
+      if(latest.data().templateId===utils.NEW_ID)return mobilitySummary(latest,utils);
+      // Older assessments need earlier strength readings to project the new score.
+      const [earlier,workload]=await Promise.all([ref.where('date','<',latest.data().date).get({source:'server'}),db.collection('players').doc(id).collection('strengthScreens').where('date','<',latest.data().date).get({source:'server'})]);
+      const history=earlier.docs.filter(d=>utils.validRecord(d.data(),d.id)).map(d=>d.data());
+      const strength=workload.docs.filter(d=>strengthUtils?.validRecord(d.data(),d.id)).map(d=>d.data());
+      return mobilitySummary(latest,utils,hand,history,strength);
+    }
     if(page.docs.length<8)return mobilitySummary(undefined,utils);
     cursor=page.docs[page.docs.length-1];
   }
@@ -221,6 +229,8 @@ function putMobility(row,summary){
   if(summary.overall.pain)notes.push(summary.overall.pain+' pain flag'+(summary.overall.pain===1?'':'s'));
   if(summary.preScreenFlags)notes.push(summary.preScreenFlags+' pre-screen flag'+(summary.preScreenFlags===1?'':'s'));
   if(summary.unanswered)notes.push(summary.unanswered+' pre-screen unanswered');
+  if(summary.converted)notes.push('Converted history');
+  if(summary.handUnknown)notes.push('Set throwing hand');
   if(!summary.overall.complete)notes.push('Incomplete / reference needed');
   flags.textContent=notes.join(' · ');if(notes.length)meta.append(flags);
   const grid=document.createElement('div');grid.className='dz-mobility-grid';
@@ -239,7 +249,7 @@ async function loadMobility(token){
   const worker=async()=>{
     while(next<pending.length&&token===state.generation&&state.mode==='mobility'&&canMobility()){
       const row=pending[next++],id=row.dataset.playerId;let result;
-      try{result=await loadPlayerMobility(db,id,utils);}
+      try{result=await loadPlayerMobility(db,id,utils,utils.effectiveHand(typeof PLAYERS!=='undefined'?PLAYERS[id]:null),window.DZ_WORKLOAD_STRENGTH);}
       catch(error){console.warn('Unable to load mobility assessment for a player',error);result={error:true};failed++;}
       if(token!==state.generation||state.mode!=='mobility'||!canMobility())return;
       state.mobilityCache.set(id,result);
