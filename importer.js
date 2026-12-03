@@ -84,7 +84,7 @@ function render(){
  input.oninput=()=>{r[f]=f==='tilt'?input.value.trim()||null:num(input.value,['n','spin','spinMax','strike','strikeExt','out'].includes(f));};c.append(input);tr.append(c);});
  const c=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='Remove';b.onclick=()=>{rows.splice(i,1);render();};c.append(b);tr.append(c);body.append(tr);});
 }
-function open(m,pid){if(!window.DZ_AUTHORIZED || !window.DZ_CAN_UPLOAD)return;mode=m;id=pid;rows=[];fileHash='';fileName='';pdfText='';reportFormat='count-summary';detectedThrowingHand=null;selectedSourceSessions=null;individualPitches=[];sessionDate=null;sessionFingerprint=null;reportPlayerName=null;$('session-date').value='';$('session-admin-override').checked=false;$('session-file').value='';if(m==='new'){$('session-player-name').value='';$('session-player-age').value='';$('session-player-affiliation').value='internal';}$('session-review').style.display='none';const manualAvailable=m==='new'&&window.DZ_IS_ADMIN;$('session-create-manual').style.display=manualAvailable?'':'none';$('session-manual-actions').hidden=!manualAvailable;$('session-report-optional').hidden=!manualAvailable;$('session-player-details').hidden=m!=='new';$('session-import-title').textContent=m==='new'?'Add New Pitcher':'Upload New Session';$('session-new-fields').style.display=m==='new'?'grid':'none';$('session-target').textContent=m==='update'?(PLAYERS[pid]?.name||''):'';$('session-import-overlay').style.display='block';document.body.style.overflow='hidden';refreshOverrideWarning();err('');}
+function open(m,pid){if(!window.DZ_AUTHORIZED || !window.DZ_CAN_UPLOAD)return;mode=m;id=pid;rows=[];fileHash='';fileName='';pdfText='';reportFormat='count-summary';detectedThrowingHand=null;selectedSourceSessions=null;individualPitches=[];sessionDate=null;sessionFingerprint=null;reportPlayerName=null;$('session-date').value='';$('session-admin-override').checked=false;$('session-file').value='';if(m==='new'){$('session-player-name').value='';$('session-player-age').value='';$('session-player-hand').value='';$('session-player-affiliation').value='internal';}$('session-review').style.display='none';const manualAvailable=m==='new'&&window.DZ_IS_ADMIN;$('session-create-manual').style.display=manualAvailable?'':'none';$('session-manual-actions').hidden=!manualAvailable;$('session-report-optional').hidden=!manualAvailable;$('session-player-details').hidden=m!=='new';$('session-import-title').textContent=m==='new'?'Add New Pitcher':'Upload New Session';$('session-new-fields').style.display=m==='new'?'grid':'none';$('session-target').textContent=m==='update'?(PLAYERS[pid]?.name||''):'';$('session-import-overlay').style.display='block';document.body.style.overflow='hidden';refreshOverrideWarning();err('');}
 function close(){clearOverrideConfirmation();$('session-import-overlay').style.display='none';document.body.style.overflow='';}
 function observedCount(p,f){
  const n=p.validCounts?.[f];
@@ -120,7 +120,9 @@ function newPlayerFields(){
  const playerName=$('session-player-name').value.trim(),age=$('session-player-age').value,affiliation=$('session-player-affiliation').value;
  if(!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(playerName)||!age)throw Error('Enter player name and age group.');
  if(!['internal','external'].includes(affiliation))throw Error('Choose Internal or External.');
- return {name:playerName,ageLabel:age==='Coach'?'Coach / Adult':age+'U',ageNum:age==='Coach'?28:Number(age),affiliation};
+ const hand=$('session-player-hand').value;
+ if(!['','L','R'].includes(hand))throw Error('Choose a valid pitching handedness.');
+ return {name:playerName,ageLabel:age==='Coach'?'Coach / Adult':age+'U',ageNum:age==='Coach'?28:Number(age),affiliation,...(hand?{screeningHand:hand}:{})};
 }
 $('session-create-manual').onclick=async()=>{
  if(creatingManual||mode!=='new'||!window.DZ_AUTHORIZED||!window.DZ_IS_ADMIN||!db||!user)return;
@@ -235,10 +237,7 @@ $('session-save').onclick=async()=>{
  }:null;
  const sessionKind=isHistoricalImport?'historical':'single';
  const savedDate=isHistoricalImport?null:enteredDate;
- const playerName=$('session-player-name').value.trim(),age=$('session-player-age').value;
- const affiliation=$('session-player-affiliation').value;
- if(mode==='new'&&(!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(playerName)||!age))throw Error('Enter player name and age group.');
- if(mode==='new'&&!['internal','external'].includes(affiliation))throw Error('Choose Internal or External.');
+ const fieldsForNewPlayer=mode==='new'?newPlayerFields():null;
  // New players use opaque internal document keys. Their separate six-digit ID is the permanent share link.
  if(rows.length>8)throw Error('This report has more than eight pitch types. Remove the unwanted types from the review table before saving (up to 8 supported per profile).');
  if(mode==='update'){
@@ -306,7 +305,7 @@ $('session-save').onclick=async()=>{
        if(playerSnap.exists)throw Error('Player record already exists. Please retry.');
        if(codeSnap.exists)return false; // reserve a different six-digit number
        tx.set(codeRef,{playerId:pid});
-       tx.set(ref,{id:pid,publicId,name:playerName,ageLabel:age==='Coach'?'Coach / Adult':age+'U',ageNum:age==='Coach'?28:Number(age),affiliation,sessions:1,dataType:'aggregate',summaryOnly:reportFormat==='pitch-type-summary',throwingHand:detectedThrowingHand,discardedUndefined:0,pitches:incoming,createdBy:user.email,updatedBy:user.email,updatedAt:now,importHistory:[audit]});
+       tx.set(ref,{id:pid,publicId,...fieldsForNewPlayer,sessions:1,dataType:'aggregate',summaryOnly:reportFormat==='pitch-type-summary',throwingHand:detectedThrowingHand,discardedUndefined:0,pitches:incoming,createdBy:user.email,updatedBy:user.email,updatedAt:now,importHistory:[audit]});
        tx.set(sessionRef,sessionRecord);
        return true;
      });
