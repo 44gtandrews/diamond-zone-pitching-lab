@@ -3,10 +3,11 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('index.html','utf8'),importer=fs.readFileSync('importer.js','utf8');
 const dialog=html.slice(html.indexOf('<div id="session-import-overlay"'),html.indexOf('<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/'));
-for(const id of ['session-import-title','session-cancel','session-player-details','session-player-name','session-player-age','session-player-affiliation','session-file','session-date','session-manual-actions','session-create-manual','session-report-optional','session-read','session-review','session-save','session-admin-override','session-override-confirm','session-import-status']){
+for(const id of ['session-import-title','session-cancel','session-player-details','session-player-name','session-player-age','session-player-affiliation','session-player-hand','session-file','session-date','session-manual-actions','session-create-manual','session-report-optional','session-read','session-review','session-save','session-admin-override','session-override-confirm','session-import-status']){
  assert.equal(dialog.split('id="'+id+'"').length-1,1,id+' must appear exactly once');
 }
 assert.ok(dialog.includes('class="dz-import-file-grid"'));
+assert.ok(dialog.includes('<option value="R">Right (RHP)</option><option value="L">Left (LHP)</option>'));
 assert.ok(dialog.includes('aria-describedby="session-file-help"'));
 assert.ok(dialog.includes('aria-describedby="session-date-help"'));
 assert.ok(dialog.indexOf('id="session-upload-heading"')<dialog.indexOf('id="session-manual-actions"'));
