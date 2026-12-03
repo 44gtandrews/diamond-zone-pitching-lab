@@ -121,9 +121,11 @@ assert.equal(m.validRecord({...persisted,strength:[25,...Array(9).fill(null)]},i
 assert.equal(m.validRecord({...persisted,forceUnit:'lbf',strength:[25,...Array(9).fill(null)]},idx),true);
 assert.equal(m.validStrength([-1,...Array(9).fill(null)],'N'),false);
 assert.equal(m.validStrength([Infinity,...Array(9).fill(null)],'N'),false);
-assert.ok(html.includes('id="dz-screening-template"'));
+assert.ok(!html.includes('id="dz-screening-template"'));
 assert.ok(cloud.includes('preScreen:item.data.preScreen'));
-assert.ok(script.includes('state.columns.filter(c=>c.templateId===state.templateId)'));
+assert.ok(script.includes('state.columns=unifiedHistory(history,state.hand,state.workload)'));
+assert.ok(script.includes('col.projectedFrom||col.saving'));
+assert.ok(script.includes('control.disabled=true'));
 assert.ok(cloud.includes("title:item.data.title||''"));
 assert.ok(html.includes('.dz-screening-table .dz-screening-group .dz-screening-label{border-left:5px'));
 assert.equal(m.CURRENT_COUNT,33);
@@ -189,4 +191,51 @@ const standalone={date:'2026-11-29',values:[11,99,22,99,33,99,44,99,55,99,66,99]
 assert.deepEqual(m.referenceFor('2026-12-01','L',[prior,strengthData],[standalone]),[30,18,20,10,8,50]);
 assert.deepEqual(m.referenceFor('2026-11-30','L',[prior],[standalone]),[22,11,33,55,66,77]);
 assert.equal(m.referenceFor('2026-12-01','L',[],[standalone],['lateral'])[0],44);
+// Convert by exercise name, never by positional coincidence or by guessing the throwing arm.
+const old=m.blank('2026-11-29',m.STANDARD_ID);
+old.revision=1;old.title='Older screening';old.forceUnit='lbf';old.strength=[22,30,13,18,15,20,7,10,6,8];
+const oldTests=m.STANDARD_GROUPS.flatMap(g=>g.tests);
+for(const t of oldTests)for(let i=0;i<t.count;i++){
+ const rubric=m.measurementRubric(t.name);
+ if(rubric){old.measurements[t.start+i]=rubric.pass;old.scores[t.start+i]=m.suggestedScore(rubric.pass,rubric);}
+ else old.scores[t.start+i]=i===0?1:2;
+}
+const oldEr=oldTests.find(t=>t.name==='90/90 shoulder ER').start;
+old.measurements[oldEr+1]=95;old.scores[oldEr+1]=2;
+const oldPronation=oldTests.find(t=>t.name==='Forearm pronation').start;old.scores[oldPronation+1]='P';
+const oldHip=oldTests.find(t=>t.name==='Seated hip IR').start;old.measurements[oldHip]=21;old.scores[oldHip]=1;
+const oldH=oldTests.find(t=>t.name==='Horizontal adduction').start;old.scores[oldH]='P';
+old.measurements=m.encodeMeasurements(old.measurements,m.STANDARD_ID);
+const oldSnapshot=JSON.stringify(old);
+const converted=m.projectHistoryRecord(old,'R',[],[standalone]);
+const newTests=m.NEW_GROUPS.flatMap(g=>g.tests);
+const slot=name=>newTests.find(t=>t.name===name).start;
+assert.equal(converted.templateId,m.NEW_ID);
+assert.equal(converted.projectedFrom,m.STANDARD_ID);
+assert.equal(converted.handSource,'profile');
+assert.equal(converted.title,old.title);assert.equal(converted.date,old.date);
+assert.equal(converted.scores.length,23);
+assert.equal(converted.scores[slot('90/90 shoulder ER')],1);
+assert.equal(m.decodeMeasurements(converted.measurements,m.NEW_ID)[slot('90/90 shoulder ER')],95);
+assert.equal(converted.scores[slot('Forearm pronation')],'P');
+assert.equal(converted.scores[slot('Seated hip IR')],1);
+assert.equal(m.decodeMeasurements(converted.measurements,m.NEW_ID)[slot('Seated hip IR')],21);
+assert.equal(m.assessmentTotal(converted).max,60);
+assert.equal(m.assessmentTotal(converted).pain,1);
+assert.deepEqual(converted.grip,[null,null]);
+assert.equal(JSON.stringify(old),oldSnapshot);
+const unknown=m.projectHistoryRecord(old,'',[],[]);
+assert.equal(unknown.handSource,'unknown');assert.deepEqual(unknown.scores.slice(0,6),Array(6).fill(null));
+assert.equal(m.strengthReport(unknown).scored,0);
+assert.equal(m.projectHistoryRecord(v3saved,'L').throwingHand,'R');
+assert.equal(m.projectHistoryRecord(v3saved,'L').handSource,'recorded');
+assert.equal(m.projectHistoryRecord(legacy,'R'),null);
+assert.deepEqual(m.unifiedHistory([v4saved,old,legacy],'R').map(d=>d.date),['2026-11-29','2026-12-01']);
+assert.equal(m.projectHistoryRecord(v4saved,'R').throwingHand,'L');
+assert.equal(m.projectHistoryRecord(v4saved,'R').strengthReference,v4saved.strengthReference);
+const earlier={...old,date:'2026-11-28'};
+const baseline=m.projectHistoryRecord(old,'R',[old,earlier],[]);
+assert.deepEqual(m.decodeReference(baseline.strengthReference),[30,18,20,10,8,null]);
+assert.equal(m.strengthReport(baseline).points,12); // 5 prior exercises + ER/IR; no grip
+assert.equal(m.strengthReport(baseline).scored,6);
 console.log('Movement screening tests passed: scores, body-area totals, missing and pain handling, private UI, backup and stale-load guards.');
