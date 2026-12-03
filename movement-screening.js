@@ -158,6 +158,28 @@ function referenceFor(date,hand,mobility,workload,keys=STRENGTH_KEYS){
  const records=[...mobility.filter(d=>isStandard(d.templateId)),...workload].filter(d=>validDate(d.date)&&d.date<date).sort((a,b)=>a.date.localeCompare(b.date));
  return keys.map(key=>{for(let i=records.length-1;i>=0;i--){const v=forceFor(records[i],key,hand);if(v!==null&&v>0)return Math.round(v*100)/100||null;}return null;});
 }
+// Establish a fixed starting reference per exercise, using the earliest full
+// movement-screen reading on or before the test date. If that exercise was
+// never measured in a full screen, the first workload reading establishes it.
+// Never use a future test. Sort ties deterministically by original template.
+function initialReference(date,hand,mobility,workload,keys=STRENGTH_KEYS){
+ const eligible=d=>validDate(d.date)&&d.date<=date;
+ const ordered=records=>records.filter(eligible).slice().sort((a,b)=>a.date.localeCompare(b.date)||String(a.templateId||'').localeCompare(String(b.templateId||'')));
+ const full=ordered(mobility.filter(d=>isStandard(d.templateId))),quick=ordered(workload);
+ return keys.map(key=>{
+  for(const d of [...full,...quick]){
+   const v=forceFor(d,key,hand);
+   if(v!==null&&v>0){const rounded=Math.round(v*100)/100;if(rounded>0)return rounded;}
+  }
+  return null;
+ });
+}
+function baselineReport(d,hand,mobility,workload){
+ const values=STRENGTH_KEYS.map(key=>forceFor(d,key,hand));
+ const refs=initialReference(d.date,hand,mobility,workload);
+ const grades=values.map((v,i)=>forceGrade(v,refs[i]));grades.push(balanceGrade(values[0],values[1]));
+ return {grades,references:refs,...totals(grades.map(g=>g.score),0,7)};
+}
 function encodeReference(values){
  if(!Array.isArray(values)||values.length!==6||values.some(v=>v!==null&&(!Number.isFinite(v)||v<=0||v>25000||Number(v.toFixed(2))!==v)))throw Error('Invalid strength reference');
  return values.map(v=>v===null?'':String(v)).join(',');
@@ -178,7 +200,7 @@ function balanceGrade(ir,er){
  const ratio=er/ir;return {score:ratio+1e-9>=.6?2:ratio+1e-9>=.5?1:0,detail:(ratio*100).toFixed(1)+'% ER/IR · coaching reference'};
 }
 function strengthReport(d){
- const ref=decodeReference(d.strengthReference)||Array(6).fill(null);
+ const ref=d.baselineReference||decodeReference(d.strengthReference)||Array(6).fill(null);
  const values=STRENGTH_KEYS.map(key=>forceFor(d,key,d.throwingHand));
  const grades=values.map((v,i)=>forceGrade(v,ref[i]));grades.push(balanceGrade(values[0],values[1]));
  return {grades,...totals(grades.map(g=>g.score),0,7)};
@@ -220,7 +242,7 @@ function validRecord(d,id){
 // Non-destructive history projection: old records stay in their original schema.
 function projectHistoryRecord(d,profileHand,history=[],workload=[]){
  if(!isStandard(d.templateId)||!validRecord(d,documentId(d.date,d.templateId)))return null;
- if(d.templateId===NEW_ID)return {...d};
+ if(d.templateId===NEW_ID)return {...d,baselineReference:initialReference(d.date,d.throwingHand,[...history,d],workload)};
  const recorded=normalizeHand(d.throwingHand),hand=recorded||normalizeHand(profileHand);
  const result=blank(d.date,NEW_ID,hand);
  result.title=d.title||'';result.revision=d.revision;result.preScreen=d.preScreen.slice();
@@ -243,13 +265,14 @@ function projectHistoryRecord(d,profileHand,history=[],workload=[]){
  }
  result.measurements=encodeMeasurements(result.measurements,NEW_ID);
  result.strengthReference=encodeReference(referenceFor(d.date,hand,history,workload));
+ result.baselineReference=initialReference(d.date,hand,[...history,d],workload);
  return result;
 }
 function unifiedHistory(history,profileHand,workload=[]){
  return history.map(d=>projectHistoryRecord(d,profileHand,history,workload)).filter(Boolean)
    .sort((a,b)=>a.date.localeCompare(b.date)||String(a.projectedFrom||NEW_ID).localeCompare(String(b.projectedFrom||NEW_ID)));
 }
-const api={projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={initialReference,baselineReport,projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -300,7 +323,7 @@ function paintTotal(el,t){
  el.dataset.total=t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
  el.title=t.complete?'All tests scored':'Incomplete: blank and pain tests are not counted as failures';
 }
-function newAssessment(date){const col=blank(date,NEW_ID,state.hand);col.strengthReference=encodeReference(referenceFor(date,state.hand,state.history,state.workload));return {...col,dirty:false,saving:false};}
+function newAssessment(date){const col=blank(date,NEW_ID,state.hand);col.strengthReference=encodeReference(referenceFor(date,state.hand,state.history,state.workload));col.baselineReference=initialReference(date,state.hand,state.history,state.workload);return {...col,dirty:false,saving:false};}
 function render(){
  if(!permitted()||!state.id){reset();return;}
  list.replaceChildren();
@@ -344,7 +367,9 @@ function render(){
  const tbody=node('tbody');
  function refreshStrength(cell){
   if(!simplified)return;
-  const report=strengthReport(cell.col);
+  // An unsaved first assessment previews the baseline it will establish when saved.
+  const col=cell.col;col.baselineReference=initialReference(col.date,col.throwingHand,state.history.filter(d=>!(d.date===col.date&&d.templateId===NEW_ID&&!col.projectedFrom)).concat(col),state.workload);
+  const report=strengthReport(col);
   for(const {el,index,input} of cell.strengthHints){const g=report.grades[index];el.textContent=g.detail;el.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';if(input)input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}
   if(cell.strengthTotal)paintTotal(cell.strengthTotal,report);
   if(cell.assessmentTotal)paintTotal(cell.assessmentTotal,assessmentTotal(cell.col));
