@@ -54,8 +54,8 @@ if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id);
 const today=new Date();
 const state={playerId:null,month:monthKey(today.getFullYear(),today.getMonth()+1),counts:{},manualCounts:{},manualTypes:{},autoDetails:{},selected:null,loading:false,saving:false,loaded:false,nonce:0};
-const canView=()=>window.DZ_AUTHORIZED===true&&Boolean(state.playerId);
-const canEdit=()=>canView()&&window.DZ_EDIT_ENABLED===true;
+const canView=()=>window.DZ_AUTHORIZED===true&&Boolean(state.playerId)&&(window.DZ_ROLE!=='player_parent'||window.DZ_PARENT_PLAYER_ID===state.playerId);
+const canEdit=()=>canView()&&['admin','pitching_coach'].includes(window.DZ_ROLE)&&window.DZ_EDIT_ENABLED===true;
 const collection=()=>window.DZ_SESSIONS_DB.collection('players').doc(state.playerId).collection('pitchCounts');
 function message(t,isError=false){const e=$('dz-count-status');e.textContent=t;e.classList.toggle('cloud-error',isError);}
 function reset(){

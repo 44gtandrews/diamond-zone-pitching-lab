@@ -53,22 +53,68 @@ function scoreHistory(workload,mobility,hand,grading){
  const records=[...mobility.filter(d=>grading.isStandard(d.templateId)).map(d=>({d,source:'Mobility',id:d.templateId+'_'+d.date})),...workload.filter(d=>validRecord(d,d.date)).map(d=>({d,source:'Workload',id:'workload_'+d.date}))];
  return records.filter(({d})=>grading.STRENGTH_KEYS.some(key=>grading.forceFor(d,key,hand)!==null)).map(({d,source,id})=>({date:d.date,title:d.title||'',source,id,...grading.baselineReport(d,hand,mobility,workload)})).sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
-const api={scoreHistory,TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries,toggleSelection,pointStats};
+const canViewWorkload=(role,linked,id)=>!!id&&(['admin','pitching_coach'].includes(role)||(role==='player_parent'&&linked===id));
+const canEditWorkload=role=>['admin','pitching_coach'].includes(role);
+// Preserve source-specific test identity when a full screening and a standalone test share a date.
+function savedAssessments(workload,mobility,grading){
+ const full=mobility.filter(d=>grading?.isStandard(d.templateId)&&TESTS.some(t=>t.index!==null?d.strength?.slice(t.index,t.index+2).some(v=>v!==null):t.key==='grip'&&d.grip?.some(v=>v!==null))).map(d=>{
+  const values=Array(12).fill(null);
+  for(const [i,t] of TESTS.entries())if(t.index!==null){values[i*2]=d.strength[t.index];values[i*2+1]=d.strength[t.index+1];}
+  return {id:d.templateId+'_'+d.date,date:d.date,title:d.title||'',source:'Movement screen',values,unit:d.forceUnit,grip:d.grip||[null,null],gripUnit:d.gripUnit||'',revision:d.revision};
+ });
+ const quick=workload.map(d=>({...d,id:'workload_'+d.date,source:'Workload'}));
+ return [...full,...quick].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+}
+const api={scoreHistory,TESTS,UNITS,validDate,validRecord,blank,reading,series,normalizeHand,dominantSeries,toggleSelection,pointStats,canViewWorkload,canEditWorkload,savedAssessments};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_WORKLOAD_STRENGTH=api;
 const $=id=>document.getElementById(id),root=$('dz-workload-strength');if(!root)return;
 let state={id:null,nonce:0,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',selectedTests:new Set()};
-const permitted=()=>window.DZ_AUTHORIZED===true&&['admin','pitching_coach'].includes(window.DZ_ROLE)&&!!window.DZ_SESSIONS_DB;
-const current=(id,n)=>permitted()&&state.id===id&&state.nonce===n;
+const permitted=(id=state.id)=>window.DZ_AUTHORIZED===true&&!!window.DZ_SESSIONS_DB&&canViewWorkload(window.DZ_ROLE,window.DZ_PARENT_PLAYER_ID,id);
+const editable=()=>permitted()&&canEditWorkload(window.DZ_ROLE)&&window.DZ_EDIT_ENABLED===true;
+const current=(id,n)=>permitted(id)&&state.id===id&&state.nonce===n;
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function message(t,error=false){$('dz-ws-status').textContent=t;$('dz-ws-status').classList.toggle('cloud-error',error);}
-function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',selectedTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-score-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;message('');}
-function onPlayer(p){reset();if(permitted()&&p&&p.inactive!==true){state.id=p.id;state.hand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||normalizeHand(p.screeningHand)||normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;root.hidden=false;}}
+function reset(){state={id:null,nonce:state.nonce+1,loading:false,saving:false,loaded:false,workload:[],mobility:[],draft:null,hand:'',selectedTests:new Set()};root.hidden=true;$('dz-ws-hand').value='';$('dz-ws-hand').disabled=false;$('dz-ws-inputs').replaceChildren();$('dz-ws-chart').replaceChildren();$('dz-ws-history').replaceChildren();$('dz-ws-score-history').replaceChildren();$('dz-ws-title').value='';$('dz-ws-date').value=localDate();$('dz-ws-save').disabled=true;$('dz-ws-family-date').replaceChildren();$('dz-ws-family-controls').hidden=true;$('dz-ws-staff-controls').hidden=true;$('dz-ws-save-row').hidden=true;$('dz-ws-access-label').textContent='';message('');}
+function onPlayer(p){reset();if(!p||p.inactive===true||!permitted(p.id))return;state.id=p.id;state.hand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||normalizeHand(p.screeningHand)||normalizeHand(p.throwingHand);$('dz-ws-hand').value=state.hand;$('dz-ws-hand').disabled=!!state.hand;const edit=editable();$('dz-ws-family-controls').hidden=edit;$('dz-ws-staff-controls').hidden=!edit;$('dz-ws-save-row').hidden=!edit;$('dz-ws-access-label').textContent=edit?'ADMIN + PITCHING COACH':'YOUR PROFILE · VIEW ONLY';root.hidden=false;}
 const refs=id=>window.DZ_SESSIONS_DB.collection('players').doc(id);
 function loadDraft(date){const old=state.workload.find(d=>d.date===date);state.draft=old?{...old,values:old.values.slice(),grip:old.grip.slice()}:blank(date);$('dz-ws-title').value=state.draft.title;$('dz-ws-unit').value=state.draft.unit;renderInputs();}
+function renderFamily(){
+ const box=$('dz-ws-inputs');box.replaceChildren();
+ if(!permitted()||editable()||!state.loaded)return;
+ const selected=savedAssessments(state.workload,state.mobility,window.DZ_MOVEMENT_SCREENING).find(d=>d.id===$('dz-ws-family-date').value);
+ if(!selected){box.append(node('p','dz-screening-empty','No saved strength assessments yet.'));return;}
+ const table=node('table','dz-ws-history-table'),head=node('tr'),thead=node('thead');
+ for(const label of ['Exercise','Left','Right'])head.append(node('th','',label));thead.append(head);table.append(thead);
+ const body=node('tbody');
+ for(const [i,t] of TESTS.entries()){
+  const tr=node('tr');tr.append(node('td','',t.label));
+  const pair=t.key==='grip'?selected.grip:selected.values.slice(i*2,i*2+2),unit=t.key==='grip'?selected.gripUnit:selected.unit;
+  for(const v of pair){const lbs=reading(v,unit,'lbf');tr.append(node('td','',lbs===null?'—':lbs.toFixed(2)+' lbs'));}
+  body.append(tr);
+ }
+ table.append(body);box.append(table);
+ const grading=window.DZ_MOVEMENT_SCREENING;
+ if(grading&&state.hand&&window.DZ_STRENGTH_RECOMMENDATION_RENDER){
+  // Derive the selected assessment from its original stored source, not a fabricated draft.
+  const record=selected.source==='Workload'?state.workload.find(d=>'workload_'+d.date===selected.id):state.mobility.find(d=>d.templateId+'_'+d.date===selected.id);
+  const latestScreen=state.mobility.filter(v=>v.date<=record.date).slice().sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+  const report=grading.baselineReport(record,state.hand,state.mobility,state.workload);
+  const ratio=report.grades[6];box.append(node('p','dz-screening-help','Throwing-arm ER/IR: '+ratio.detail),node('p','dz-screening-help','Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial')));
+  const lateral=grading.forceGrade(grading.forceFor(record,'lateral',state.hand),grading.initialReference(record.date,state.hand,state.mobility,state.workload,['lateral'])[0]??null);
+  const rec=node('div','dz-strength-recommendations');window.DZ_STRENGTH_RECOMMENDATION_RENDER(rec,grading.strengthRecommendations(report,grading.hasScreenFlag(latestScreen),[{key:'lateral',grade:lateral}]));box.append(node('h3','dz-strength-rec-heading','Recommended strength drills · selected test'),rec);
+ }
+}
+function populateFamily(){
+ const select=$('dz-ws-family-date'),previous=select.value;select.replaceChildren();
+ const records=savedAssessments(state.workload,state.mobility,window.DZ_MOVEMENT_SCREENING);
+ for(const d of records){const option=node('option','',d.date+' · '+d.source+(d.title?' · '+d.title:''));option.value=d.id;select.append(option);}
+ if(records.some(d=>d.id===previous))select.value=previous;select.disabled=!records.length;renderFamily();
+}
 function renderInputs(){
+ if(!editable()){renderFamily();return;}
  const box=$('dz-ws-inputs');box.replaceChildren();const d=state.draft;if(!d)return;
  const grading=window.DZ_MOVEMENT_SCREENING;
  const refs=()=>grading?.initialReference(d.date,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d),TESTS.map(t=>t.key))||[];
@@ -89,7 +135,7 @@ function renderInputs(){
   const display=v=>{if(!grip||d.gripUnit==='lbf')return v;const converted=reading(v,d.gripUnit,'lbf');return converted===null?null:Number(converted.toFixed(2));};
   for(let side=0;side<2;side++){
    const index=grip?side:i*2+side,input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=display(arr[index])??'';input.disabled=state.saving||!unit;input.setAttribute('aria-label',t.label+' '+(side?'right':'left')+' ('+unit+')');
-   input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;const stored=grip&&v!==null&&d.gripUnit&&d.gripUnit!=='lbf'?reading(v,'lbf',d.gripUnit):v;if(!force(v)||!force(stored)){input.value=display(arr[index])??'';message('Enter a nonnegative force reading.',true);return;}if(grip&&!d.gripUnit)d.gripUnit='lbf';arr[index]=stored;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
+   input.addEventListener('change',()=>{if(!editable()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;const stored=grip&&v!==null&&d.gripUnit&&d.gripUnit!=='lbf'?reading(v,'lbf',d.gripUnit):v;if(!force(v)||!force(stored)){input.value=display(arr[index])??'';message('Enter a nonnegative force reading.',true);return;}if(grip&&!d.gripUnit)d.gripUnit='lbf';arr[index]=stored;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
   }box.append(row);
  }
  if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'),node('div','dz-strength-grade dz-ws-draft-score'),node('h3','dz-strength-rec-heading','Recommended strength drills · selected test'),rec);refreshGrades();}
@@ -211,11 +257,14 @@ async function open(id){
  const n=++state.nonce;state.loading=true;state.loaded=false;$('dz-ws-save').disabled=true;message('Loading private strength history…');
  try{const [a,b]=await Promise.all([refs(id).collection('strengthScreens').get({source:'server'}),refs(id).collection('movementScreens').get({source:'server'})]);if(!current(id,n))return;
   const w=[],m=[];a.forEach(doc=>{const d=doc.data();if(!validRecord(d,doc.id))throw Error('Invalid saved strength screening');w.push(d);});b.forEach(doc=>{const d=doc.data();if(window.DZ_MOVEMENT_SCREENING?.validRecord(d,doc.id))m.push(d);});
-  state.workload=w;state.mobility=m;state.loaded=true;if(!state.draft)loadDraft($('dz-ws-date').value||localDate());else renderInputs();renderChart();message('Select a date to create or edit a standalone strength test. Full movement-screen strength readings appear automatically below.');
+  state.workload=w;state.mobility=m;state.loaded=true;
+  if(editable()){if(!state.draft)loadDraft($('dz-ws-date').value||localDate());else renderInputs();message('Select a date to create or edit a standalone strength test. Full movement-screen strength readings appear automatically below.');}
+  else {populateFamily();message('Saved strength assessments and trends are view-only.');}
+  renderChart();
  }catch(e){if(current(id,n))message('Unable to load strength history: '+(e.message||e),true);}finally{if(current(id,n))state.loading=false;}
 }
 async function save(){
- if(!permitted()||!state.loaded||!state.draft||state.saving)return;
+ if(!editable()||!state.loaded||!state.draft||state.saving)return;
  const d={...state.draft,title:$('dz-ws-title').value.trim(),values:state.draft.values.slice(),grip:state.draft.grip.slice()},id=state.id,n=state.nonce;
  if(!validRecord({...d,revision:d.revision+1},d.date)||![...d.values,...d.grip].some(v=>v!==null)){message('Choose units and enter at least one valid reading.',true);return;}
  const email=window.firebase?.auth().currentUser?.email;if(!email)return;
@@ -224,9 +273,10 @@ async function save(){
   if(!current(id,n))return;d.revision++;state.workload=state.workload.filter(x=>x.date!==d.date).concat(d);state.draft=d;renderChart();message('Strength screening saved.');
  }catch(e){if(current(id,n))message('Not saved: '+(e.message||e),true);}finally{if(current(id,n)){state.saving=false;renderInputs();}}
 }
-$('dz-ws-date').addEventListener('change',()=>{if(!permitted()||!state.loaded||state.saving)return;const date=$('dz-ws-date').value;if(!validDate(date))return;if(state.draft&&!window.confirm('Switch assessment date? Unsaved changes will be discarded.')){$('dz-ws-date').value=state.draft.date;return;}loadDraft(date);});
-for(const [id,key,arr] of [['dz-ws-unit','unit','values']])$(id).addEventListener('change',()=>{if(!permitted()||!state.draft||state.saving)return;const val=$(id).value;if(state.draft[arr].some(v=>v!==null)&&(!val||!window.confirm('Change unit label? Existing readings will not be converted.'))){$(id).value=state.draft[key];return;}state.draft[key]=val;renderInputs();});
+$('dz-ws-date').addEventListener('change',()=>{if(!editable()||!state.loaded||state.saving)return;const date=$('dz-ws-date').value;if(!validDate(date))return;if(state.draft&&!window.confirm('Switch assessment date? Unsaved changes will be discarded.')){$('dz-ws-date').value=state.draft.date;return;}loadDraft(date);});
+for(const [id,key,arr] of [['dz-ws-unit','unit','values']])$(id).addEventListener('change',()=>{if(!editable()||!state.draft||state.saving)return;const val=$(id).value;if(state.draft[arr].some(v=>v!==null)&&(!val||!window.confirm('Change unit label? Existing readings will not be converted.'))){$(id).value=state.draft[key];return;}state.draft[key]=val;renderInputs();});
 $('dz-ws-save').addEventListener('click',()=>void save());
+$('dz-ws-family-date').addEventListener('change',()=>{if(permitted()&&!editable())renderFamily();});
 $('dz-ws-hand').addEventListener('change',()=>{if(!permitted()||!state.id)return;state.hand=normalizeHand($('dz-ws-hand').value);renderInputs();renderChart();});$('dz-ws-chart-unit').addEventListener('change',renderChart);
 window.DZ_WORKLOAD_STRENGTH_RESET=reset;window.DZ_WORKLOAD_STRENGTH_ON_PLAYER=onPlayer;window.DZ_WORKLOAD_STRENGTH_OPEN=open;reset();
 })();

@@ -2221,7 +2221,8 @@
 .dz-ws-recommendations{border-top:1px solid #41616C;padding-top:8px}
   .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
-  #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
+  #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) #dz-workload-strength{display:none!important}
+  #dz-ws-family-controls[hidden],#dz-ws-staff-controls[hidden],#dz-ws-save-row[hidden]{display:none!important}
 #dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#tab-workout-builder-btn,#panel-workout-builder){display:none!important}
 .dz-wb{max-width:900px}
 .dz-wb-suggestions{padding:14px 0;border-bottom:1px solid #41616C}
@@ -2956,15 +2957,16 @@
         </div>
         <p id="dz-count-status" class="cloud-status" role="status" aria-live="polite"></p>
       </section>
-      <section id="dz-workload-strength" class="dz-pitch-counts-shell dz-ws" hidden aria-label="Private strength screening">
-        <div class="dz-screening-head"><div><h2>Dynamometer Strength Screening</h2><p>Throwing-arm strength check · non-throwing readings optional. Use the same test positions, device placement and effort protocol as the full movement screen. Stop painful testing.</p></div><span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span></div>
-        <div class="dz-screening-controls">
+      <section id="dz-workload-strength" class="dz-pitch-counts-shell dz-ws" hidden aria-label="Player strength screening">
+        <div class="dz-screening-head"><div><h2>Dynamometer Strength Screening</h2><p>Throwing-arm strength check · non-throwing readings optional. Use the same test positions, device placement and effort protocol as the full movement screen. Stop painful testing.</p></div><span class="dz-screening-private" id="dz-ws-access-label">ADMIN + PITCHING COACH</span></div>
+        <div id="dz-ws-family-controls" class="dz-screening-controls" hidden><label>Saved strength assessment<select id="dz-ws-family-date" aria-label="Saved strength assessment"></select></label><p class="dz-screening-help">View-only history. Your coaches manage assessment entries.</p></div>
+        <div class="dz-screening-controls" id="dz-ws-staff-controls">
           <label>Date<input type="date" id="dz-ws-date" disabled></label>
           <label>Assessment title<input type="text" id="dz-ws-title" maxlength="120" placeholder="e.g. Weekly strength check" disabled></label>
           <label>Force unit<select id="dz-ws-unit" disabled><option value="">Select unit</option><option>N</option><option>kgf</option><option>lbf</option></select></label>
         </div>
         <div id="dz-ws-inputs"></div>
-        <div class="dz-screening-controls"><button type="button" class="cloud-button" id="dz-ws-save" disabled>Save strength screening</button></div>
+        <div class="dz-screening-controls" id="dz-ws-save-row"><button type="button" class="cloud-button" id="dz-ws-save" disabled>Save strength screening</button></div>
         <p class="cloud-status" id="dz-ws-status" role="status" aria-live="polite"></p>
         <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to isolate it, then add more exercises by clicking their keys. Clear the selection to show all. Hover over a line or point for details. Compare only equivalent test positions and protocols.</p>
           <div class="dz-screening-controls"><label>Throwing arm<select id="dz-ws-hand"><option value="">Select arm</option><option value="R">Right</option><option value="L">Left</option></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>

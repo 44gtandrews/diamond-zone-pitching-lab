@@ -64,3 +64,16 @@ const stat=w.pointStats(sample,sample[2]);assert.equal(stat.previous,20);assert.
 assert.equal(w.pointStats([{date:'2026-11-20',id:'a',value:0},sample[2]],sample[2]).previousChange,null);
 assert.ok(!html.includes('id="dz-ws-grip-unit"'));assert.ok(!js.includes('dz-ws-grip-unit'));assert.ok(js.includes("t.key==='grip'?' · lbs'"));assert.ok(js.includes("target.addEventListener('pointerenter'"));assert.ok(js.includes('vs historical average'));assert.ok(js.includes('Show all'));
 console.log('Workload strength tests passed: exercise mapping, unit conversion, missing values, same-day sources and private save wiring.');
+
+const workloadAccess=require('../workload-strength.js');
+assert.equal(workloadAccess.canViewWorkload('player_parent','player-a','player-a'),true);
+assert.equal(workloadAccess.canViewWorkload('player_parent','player-a','player-b'),false);
+assert.equal(workloadAccess.canViewWorkload('player_parent',null,'player-a'),false);
+assert.equal(workloadAccess.canViewWorkload('coach','player-a','player-a'),false);
+assert.equal(workloadAccess.canEditWorkload('player_parent'),false);
+assert.equal(workloadAccess.canEditWorkload('pitching_coach'),true);
+assert.ok(html.includes('id="dz-ws-family-date"'));
+assert.ok(html.includes('id="dz-ws-save-row"'));
+const familyScript=fs.readFileSync('workload-strength.js','utf8');
+assert.ok(familyScript.includes('if(!editable()||!state.loaded||!state.draft||state.saving)return;'));
+console.log('Assigned player read-only workload access checks passed.');
