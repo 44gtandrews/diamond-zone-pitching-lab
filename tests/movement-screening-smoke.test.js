@@ -161,6 +161,8 @@ assert.deepEqual(m.NEW_GROUPS.map(g=>g.count*2),[6,6,14,20]);
 assert.equal(m.NEW_GROUPS.flatMap(g=>g.tests).filter(t=>t.dominant).length,6);
 assert.equal(m.NEW_SLOTS.filter(Boolean).length,16);
 assert.equal(v4.forceUnit,'lbf');assert.equal(v4.gripUnit,'lbf');
+assert.ok(!fs.readFileSync('movement-screening.js','utf8').includes("rowWithLabel('Grip dynamometer unit')"));
+assert.ok(fs.readFileSync('movement-screening.js','utf8').includes("rowWithLabel('Grip strength (lbs)')"));
 assert.equal(v4.throwingHand,'L');
 assert.equal(m.effectiveHand({throwingHand:'R',screeningHand:'L'}),'L');
 assert.equal(m.effectiveHand({throwingHand:'right'}),'R');

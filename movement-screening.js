@@ -381,7 +381,7 @@ function render(){
  }
  function rowWithLabel(name){
   const tr=node('tr'),th=node('th','dz-screening-label',name);th.scope='row';
-  const guide=modern&&name==='90/90 shoulder ER'?'Throwing arm: 2 ≥100°, 1 90–<100°, 0 <90°. Non-throwing arm: 2 ≥90°, 1 75–<90°, 0 <75°. Choose throwing hand above; unknown hand requires manual scoring. Provisional coaching targets, not clearance criteria.':modern&&name==='Grip strength'?'Use a handgrip dynamometer, same handle setting and test position each time. Record raw left/right force in the selected grip unit. No universal youth passing cutoff.':standard?guideFor(name):null;
+  const guide=modern&&name==='90/90 shoulder ER'?'Throwing arm: 2 ≥100°, 1 90–<100°, 0 <90°. Non-throwing arm: 2 ≥90°, 1 75–<90°, 0 <75°. Choose throwing hand above; unknown hand requires manual scoring. Provisional coaching targets, not clearance criteria.':modern&&name==='Grip strength'?'Use a handgrip dynamometer, same handle setting and test position each time. Record left/right force in pounds (lbs). No universal youth passing cutoff.':standard?guideFor(name):null;
   if(guide){
    th.title=guide;
    const info=node('details','dz-screening-key');
@@ -539,16 +539,10 @@ function render(){
   }
  }
  if(modern){
-  const units=rowWithLabel('Grip dynamometer unit');
-  for(const cell of colCells){
-   const td=node('td','dz-screening-score-cell'),select=selectChoices([['','Select unit'],['N','Newtons (N)'],['kgf','Kilogram-force (kgf)'],['lbf','Pound-force (lbf)']],cell.col.gripUnit,'Grip unit on '+cell.col.date,cell.col.saving);
-   select.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;if(cell.col.grip.some(v=>v!==null)&&(!select.value||!window.confirm('Change the grip unit label? Values will not be converted.'))){select.value=cell.col.gripUnit;return;}cell.col.gripUnit=select.value;markDirty(cell);render();});td.append(select);units.append(td);
-  }
-  tbody.append(units);
-  const tr=rowWithLabel('Grip strength');
+  const tr=rowWithLabel('Grip strength (lbs)');
   for(const cell of colCells){const td=node('td','dz-screening-score-cell'),pair=node('div','dz-screening-pair');
-   for(let i=0;i<2;i++){const side=i===0?'L':'R',input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=cell.col.grip[i]===null?'':String(cell.col.grip[i]);input.disabled=cell.col.saving||!cell.col.gripUnit;input.setAttribute('aria-label','Grip strength '+side+' on '+cell.col.date);
-    input.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;const value=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;if(!validForce(value)){input.value=cell.col.grip[i]??'';message('Enter a nonnegative grip force reading.',true);return;}cell.col.grip[i]=value;markDirty(cell);refreshStrength(cell);});const hints=[];if(simplified&&side===cell.col.throwingHand){const hint=node('span','dz-strength-grade');hints.push(hint);cell.strengthHints.push({el:hint,index:5,input});}sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side,hints);
+   for(let i=0;i<2;i++){const side=i===0?'L':'R',input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';const display=()=>toLbf(cell.col.grip[i],cell.col.gripUnit);input.value=display()??'';input.disabled=cell.col.saving;input.setAttribute('aria-label','Grip strength '+side+' (lbs) on '+cell.col.date);
+    input.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;const value=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;const stored=value!==null&&cell.col.gripUnit&&cell.col.gripUnit!=='lbf'?value/strengthFactors[cell.col.gripUnit]:value;if(!validForce(value)||!validForce(stored)){input.value=display()??'';message('Enter a nonnegative grip force reading.',true);return;}if(!cell.col.gripUnit)cell.col.gripUnit='lbf';cell.col.grip[i]=stored;markDirty(cell);refreshStrength(cell);});const hints=[];if(simplified&&side===cell.col.throwingHand){const hint=node('span','dz-strength-grade');hints.push(hint);cell.strengthHints.push({el:hint,index:5,input});}sideControl(pair,input,simplified?side+(side===cell.col.throwingHand?' · Throwing arm':' · Optional'):side,hints);
    }
    td.append(pair);tr.append(td);
   }
