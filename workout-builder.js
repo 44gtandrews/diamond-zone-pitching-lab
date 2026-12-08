@@ -108,6 +108,29 @@ const TARGETS={
  exercise('External rotation isometric','Elbow supported at side; gentle outward press.','2 × 20 sec',3)]]
 };
 for(const [key,[title,,exercises]] of Object.entries(TARGETS))LIB[key]={title,exercises};
+// Jaeger-style band options. Use only when they match the requested goal.
+ // Source: https://jaegersoftball.com/j-band-exercises/
+ // Options replace comparable exercises; they never add mandatory sets.
+const JBANDS={
+ ir:exercise('J-Band internal rotation','Secure the clip at hip height, away from the face; elbow tucked at 90 degrees. Rotate inward slowly with light tension.','2 × 10',4),
+ er:exercise('J-Band external rotation','Secure the clip at hip height, away from the face; elbow tucked at 90 degrees. Rotate outward slowly with light tension.','2 × 10',4),
+ reverseFly:exercise('J-Band reverse fly','Secure the clip at mid-back height, away from the face; soft elbows, open arms with controlled shoulder blades. Keep range comfortable.','2 × 10',3),
+ elevatedIR:exercise('J-Band elevated internal rotation','Only if cleared for 90/90 loading. Secure the anchor at shoulder height but not in line with the face; stabilize upper arm and rotate inward with light tension.','2 × 8',4),
+ elevatedER:exercise('J-Band elevated external rotation','Only if cleared for 90/90 loading. Secure the anchor at shoulder height but not in line with the face; stabilize upper arm and rotate outward with light tension.','2 × 8',4),
+ forwardFly:exercise('J-Band forward fly','Secure clip at chest height, away from the face; soft elbows, bring arms toward each other without forcing shoulder extension.','2 × 10',3),
+ triceps:exercise('J-Band overhead forearm extension','Only if cleared for overhead loading. Secure clip away from the head; keep elbows stable and gently straighten the arms.','2 × 10',3)
+};
+LIB.jBandCare={title:'J-Band arm care',exercises:[JBANDS.er,JBANDS.ir,JBANDS.reverseFly]};
+LIB.jBandElevatedIR={title:'Elevated internal rotation strength',exercises:[JBANDS.elevatedIR]};
+LIB.jBandElevatedER={title:'Elevated external rotation strength',exercises:[JBANDS.elevatedER]};
+LIB.jBandChest={title:'Horizontal adduction strength',exercises:[JBANDS.forwardFly]};
+LIB.jBandTriceps={title:'Triceps strength',exercises:[JBANDS.triceps]};
+function jBandAlternative(key,name){
+ if(['biceps','shoulder','erStrength','erBalance'].includes(key)&&/^(?:Cable|Banded) external rotation$/.test(name))return JBANDS.er;
+ if(key==='irStrength'&&/^(?:Cable|Banded) internal rotation$/.test(name))return JBANDS.ir;
+ if(['shoulder','trapT'].includes(key)&&/^(?:Prone T raise|Chest-supported (?:dumbbell )?row|Standing band row)$/.test(name))return JBANDS.reverseFly;
+ return null;
+}
 const MOBILITY_KEYS={
  '90/90 shoulder IR':'shoulderIR','90/90 shoulder ER':'shoulderER','Overhead flexion':'shoulderFlex',
  'Elbow extension deficit':'elbowExt','Forearm pronation':'pronation','Forearm supination':'supination',
@@ -193,6 +216,9 @@ function buildPlan(prompt,location='home',duration=30){
   if(side){sideMap[key]||=new Set();sideMap[key].add(side);}
  }
  const matches=re=>re.test(manual.join('\n'));
+ const wantsJBand=matches(/\bj[\s-]*bands?\b|jaeger\s+bands?/);
+ const excludesJBand=matches(/\b(?:no|without|avoid|skip)\s+(?:j[\s-]*bands?|jaeger\s+bands?)/);
+ const preferJBand=wantsJBand&&!excludesJBand;
  const biceps=matches(/\bbicep[s]?\b|bicipital|long head|lhbt/);
  if(biceps)keys.push('biceps');
  else if(matches(/shoulder|rotator|scapul|scaption|trapezius|prone [ty]\b|serratus|external rotation|internal rotation/))keys.push('shoulder');
@@ -203,6 +229,21 @@ function buildPlan(prompt,location='home',duration=30){
  if(matches(/explos|power|velocity|speed|jump|plyo/))keys.push('power');
  if(matches(/grip|hand strength/))keys.push('grip');
  if(matches(/\bcore\b|trunk control|abdom/))keys.push('core');
+ // A specific J-Band request selects matching band options, not a whole routine.
+ if(preferJBand){
+  const text=manual.join('\n');
+  const elevated=/elevated|90\s*\/\s*90|90\s*degree/.test(text);
+  if(elevated&&/internal rotation|\bir\b/.test(text))keys.push('jBandElevatedIR');
+  if(elevated&&/external rotation|\ber\b/.test(text))keys.push('jBandElevatedER');
+  if(!elevated&&/internal rotation|\bir\b/.test(text)&&!keys.includes('irStrength'))keys.push('irStrength');
+  if(!elevated&&/external rotation|\ber\b/.test(text)&&!keys.includes('erStrength'))keys.push('erStrength');
+  if(/reverse fl(?:y|ies)|rear delt|middle trap/.test(text)&&!keys.includes('trapT'))keys.push('trapT');
+  if(/forward fl(?:y|ies)|chest strength|horizontal adduction strength/.test(text))keys.push('jBandChest');
+  if(/tricep|forearm extension/.test(text))keys.push('jBandTriceps');
+  if(!keys.length||(/\barm care\b/.test(text)&&!keys.some(k=>['biceps','shoulder','erStrength','irStrength','trapT'].includes(k))))keys.push('jBandCare');
+  // Specific band rotation prompts should not also trigger generic shoulder work.
+  if(!biceps&&keys.includes('shoulder')&&keys.some(k=>['irStrength','erStrength','jBandElevatedIR','jBandElevatedER','trapT','jBandChest','jBandTriceps'].includes(k)))keys.splice(keys.indexOf('shoulder'),1);
+ }
  // Avoid adding unrequested generic exercises when the library cannot interpret the prompt.
  if(!keys.length)return {location,target,groups:[],estimated:0,unmatched:true};
  // Keep all matching goals represented where time allows, prioritizing diagnosis and strength.
@@ -215,22 +256,25 @@ function buildPlan(prompt,location='home',duration=30){
  for(let i=0;i<4;i++){
   for(const k of keys){
    const e=LIB[k].exercises[i];if(!e||used+e.minutes>budget)continue;
-   const item=adapt(e);
+   let item=adapt(e);
+   const variant=excludesJBand?null:jBandAlternative(k,item.name);
+   if(variant&&preferJBand)item=adapt(variant);
+   else if(variant)item.alternative={...adapt(variant),minutes:item.minutes};
    // Shared drills may cover multiple selected findings; don't prescribe duplicate sets.
    if(usedNames.has(item.name))continue;
-   if(sideMap[k]?.size===1)item.cue+=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';
+   if(sideMap[k]?.size===1){const side=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';item.cue+=side;if(item.alternative)item.alternative.cue+=side;}
    chosen[k].push(item);usedNames.add(item.name);used+=e.minutes;
   }
  }
  // For power, place jumps before fatiguing lower-body strength; keep local symptom-management first.
- const order=['biceps',...Object.keys(TARGETS),'shoulder','forearm','hip','spine','power','legs','grip','core'];
+ const order=['biceps',...Object.keys(TARGETS),'shoulder','jBandCare','jBandElevatedIR','jBandElevatedER','jBandChest','jBandTriceps','forearm','hip','spine','power','legs','grip','core'];
  const groups=order.filter(k=>chosen[k]?.length).map(k=>({key:k,title:LIB[k].title,exercises:chosen[k]}));
  return {location,target,groups,estimated:used+(target===15?2:4),unmatched:false,omitted:keys.filter(k=>!chosen[k].length)};
 }
 function formatPlan(p){
- return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
+ return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue+(e.alternative?'\nOptional substitution (if available, instead of the above): '+e.alternative.name+' — '+e.alternative.dose+'; '+e.alternative.cue:'')).join('\n')),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
-const api={allowedRole,buildPlan,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS};
+const api={allowedRole,buildPlan,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
@@ -286,7 +330,7 @@ function render(p){
  section.append(node('h4','','Warm-up'),node('p','dz-screening-help',(p.target===15?2:4)+' min easy movement, as appropriate.'));
  for(const [i,g] of p.groups.entries()){
   section.append(node('h4','',String(i+1).padStart(2,'0')+' — '+g.title));
-  for(const e of g.exercises){const row=node('div','dz-wb-exercise'),details=node('div');details.append(node('strong','',e.name),node('p','',e.cue));row.append(details,node('span','dz-wb-dose',e.dose));section.append(row);}
+  for(const e of g.exercises){const row=node('div','dz-wb-exercise'),details=node('div');details.append(node('strong','',e.name),node('p','',e.cue));if(e.alternative){const alt=node('details');alt.append(node('summary','','Optional J-Band substitution'),node('p','',e.alternative.name+' — '+e.alternative.dose+'. '+e.alternative.cue+' Use instead of this exercise, not in addition.'));details.append(alt);}row.append(details,node('span','dz-wb-dose',e.dose));section.append(row);}
  }
  if(p.omitted?.length)section.append(node('p','dz-screening-help','Some matching goals did not fit the selected duration. Choose a longer session or narrow the prompt.'));
  section.append(node('p','dz-screening-help','Draft for coach/PT review. Follow the athlete’s approved restrictions, use tolerable resistance and adjust volume/rest as needed. Stop or modify movements that worsen symptoms.'));

@@ -71,3 +71,26 @@ assert.ok(source.includes('token===generation'));
 assert.ok(html.includes('id="dz-wb-add-all"'));
 assert.ok(!html.match(/<textarea id="dz-wb-prompt"[^>]*placeholder/));
 console.log('Screening prompt suggestions: baseline and trend grades, mobility sides, recovery, pain exclusion, targeted drills, prompt assembly and role-gated reads passed.');
+
+const flat=p=>p.groups.flatMap(g=>g.exercises);
+for(const setting of ['home','gym']){
+ const er=flat(w.buildPlan('Improve shoulder external rotation strength',setting,15));
+ assert.ok(er.some(e=>e.alternative?.name==='J-Band external rotation'));
+ assert.ok(!er.some(e=>e.name.startsWith('J-Band')));
+ const ir=flat(w.buildPlan('Improve shoulder internal rotation strength',setting,15));
+ assert.ok(ir.some(e=>e.alternative?.name==='J-Band internal rotation'));
+ const trap=flat(w.buildPlan('Improve middle trapezius strength',setting,15));
+ assert.ok(trap.some(e=>e.alternative?.name==='J-Band reverse fly'));
+ const lower=flat(w.buildPlan('weak legs, explosive power, hip mobility',setting,30));
+ assert.ok(!lower.some(e=>e.alternative||e.name.startsWith('J-Band')));
+ const chosen=flat(w.buildPlan('J-band external rotation strength',setting,15));
+ assert.ok(chosen.some(e=>e.name==='J-Band external rotation'));
+ assert.ok(!chosen.some(e=>e.name==='J-Band internal rotation'));
+ const elevated=flat(w.buildPlan('J-band elevated external rotation',setting,15));
+ assert.ok(elevated.some(e=>e.name==='J-Band elevated external rotation'));
+ const omitted=flat(w.buildPlan('shoulder strength, no J-bands',setting,30));
+ assert.ok(!omitted.some(e=>e.alternative||e.name.startsWith('J-Band')));
+}
+assert.ok(w.formatPlan(w.buildPlan('Improve shoulder external rotation strength','home',15)).includes('Optional substitution'));
+assert.ok(flat(w.buildPlan('J-band arm care','home',15)).some(e=>e.name==='J-Band external rotation'));
+console.log('J-Band library checks passed: relevant optional alternatives, explicit requests, equipment compatibility and unrelated goal exclusion.');
