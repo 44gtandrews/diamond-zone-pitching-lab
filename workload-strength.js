@@ -78,7 +78,7 @@ function renderInputs(){
  for(const [i,t] of TESTS.entries()){
   const row=node('div','dz-ws-row'),label=node('label','',t.label+(t.key==='grip'?' · lbs':''));label.title=t.guide;row.append(label);
   const grip=t.key==='grip',arr=grip?d.grip:d.values,unit=grip?'lbf':d.unit;
-  const display=v=>grip?reading(v,d.gripUnit,'lbf'):v;
+  const display=v=>{if(!grip||d.gripUnit==='lbf')return v;const converted=reading(v,d.gripUnit,'lbf');return converted===null?null:Number(converted.toFixed(2));};
   for(let side=0;side<2;side++){
    const index=grip?side:i*2+side,input=node('input','dz-screening-force');input.type='number';input.min='0';input.max='10000';input.step='any';input.inputMode='decimal';input.placeholder='—';input.value=display(arr[index])??'';input.disabled=state.saving||!unit;input.setAttribute('aria-label',t.label+' '+(side?'right':'left')+' ('+unit+')');
    input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;const stored=grip&&v!==null&&d.gripUnit&&d.gripUnit!=='lbf'?reading(v,'lbf',d.gripUnit):v;if(!force(v)||!force(stored)){input.value=display(arr[index])??'';message('Enter a nonnegative force reading.',true);return;}if(grip&&!d.gripUnit)d.gripUnit='lbf';arr[index]=stored;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
@@ -145,7 +145,7 @@ function renderChart(){
  const lineLayer=svg('g',{}),pointLayer=svg('g',{});chart.append(lineLayer,pointLayer);
  const marks=[];let active=null;
  function highlight(key){
-  for(const mark of marks){mark.group.style.opacity=key&&key!==mark.key?'.16':'1';if(mark.line)mark.line.setAttribute('stroke-width',key===mark.key?'4':'2.7');if(mark.point)mark.point.setAttribute('r',key===mark.key?'5.5':'4');}
+  for(const mark of marks){if(mark.group)mark.group.style.opacity=key&&key!==mark.key?'.16':'1';if(mark.line)mark.line.setAttribute('stroke-width',key===mark.key?'4':'2.7');if(mark.point)mark.point.setAttribute('r',key===mark.key?'5.5':'4');}
  }
  function clear(){active=null;highlight(null);tip.hidden=true;}
  function position(e,target){
@@ -181,11 +181,11 @@ function renderChart(){
     const coordinates={x1:prev.x,y1:prev.y,x2:x,y2:y};
     const line=svg('line',{...coordinates,stroke:t.color,'stroke-width':2.7,'pointer-events':'none'});
     const hit=svg('line',{...coordinates,stroke:'transparent','stroke-width':16,'pointer-events':'stroke',class:'dz-ws-chart-hit'});
-    lines.append(line,hit);marks.push({key:t.key,group:line,line});bindHit(hit,t,null);
+    lines.append(line,hit);marks.push({key:t.key,line});bindHit(hit,t,null);
    }
    const point=svg('circle',{cx:x,cy:y,r:4,fill:t.color,stroke:'#0E2028','stroke-width':1,'pointer-events':'none'});
    const hit=svg('circle',{cx:x,cy:y,r:10,fill:'transparent',class:'dz-ws-chart-hit'});
-   points.append(point,hit);marks.push({key:t.key,group:point,point});bindHit(hit,t,d);prev={x,y,date:d.date};
+   points.append(point,hit);marks.push({key:t.key,point});bindHit(hit,t,d);prev={x,y,date:d.date};
   }
  }
  chart.addEventListener('pointerleave',()=>{if(!chart.contains(document.activeElement))clear();});
