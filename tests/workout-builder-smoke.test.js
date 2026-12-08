@@ -73,14 +73,18 @@ assert.ok(!html.match(/<textarea id="dz-wb-prompt"[^>]*placeholder/));
 console.log('Screening prompt suggestions: baseline and trend grades, mobility sides, recovery, pain exclusion, targeted drills, prompt assembly and role-gated reads passed.');
 
 const flat=p=>p.groups.flatMap(g=>g.exercises);
+for(const [goal,band,regular] of [
+ ['Improve shoulder external rotation strength','J-Band external rotation','Cable external rotation'],
+ ['Improve shoulder internal rotation strength','J-Band internal rotation','Cable internal rotation'],
+ ['Improve middle trapezius strength','J-Band reverse fly','Prone T raise']
+]){
+ const homePlan=flat(w.buildPlan(goal,'home',15)),gymPlan=flat(w.buildPlan(goal,'gym',15));
+ assert.ok(homePlan.some(e=>e.name===band),goal+' should consider J-Bands without an explicit request');
+ assert.ok(gymPlan.some(e=>e.name===regular),goal+' should retain gym defaults');
+ assert.ok(!gymPlan.some(e=>e.name.startsWith('J-Band')));
+ assert.ok(!homePlan.some(e=>e.alternative));
+}
 for(const setting of ['home','gym']){
- const er=flat(w.buildPlan('Improve shoulder external rotation strength',setting,15));
- assert.ok(er.some(e=>e.alternative?.name==='J-Band external rotation'));
- assert.ok(!er.some(e=>e.name.startsWith('J-Band')));
- const ir=flat(w.buildPlan('Improve shoulder internal rotation strength',setting,15));
- assert.ok(ir.some(e=>e.alternative?.name==='J-Band internal rotation'));
- const trap=flat(w.buildPlan('Improve middle trapezius strength',setting,15));
- assert.ok(trap.some(e=>e.alternative?.name==='J-Band reverse fly'));
  const lower=flat(w.buildPlan('weak legs, explosive power, hip mobility',setting,30));
  assert.ok(!lower.some(e=>e.alternative||e.name.startsWith('J-Band')));
  const chosen=flat(w.buildPlan('J-band external rotation strength',setting,15));
@@ -90,7 +94,15 @@ for(const setting of ['home','gym']){
  assert.ok(elevated.some(e=>e.name==='J-Band elevated external rotation'));
  const omitted=flat(w.buildPlan('shoulder strength, no J-bands',setting,30));
  assert.ok(!omitted.some(e=>e.alternative||e.name.startsWith('J-Band')));
+ const mobility=flat(w.buildPlan('Improve shoulder external rotation mobility',setting,15));
+ assert.ok(!mobility.some(e=>e.name.startsWith('J-Band')));
 }
-assert.ok(w.formatPlan(w.buildPlan('Improve shoulder external rotation strength','home',15)).includes('Optional substitution'));
 assert.ok(flat(w.buildPlan('J-band arm care','home',15)).some(e=>e.name==='J-Band external rotation'));
-console.log('J-Band library checks passed: relevant optional alternatives, explicit requests, equipment compatibility and unrelated goal exclusion.');
+assert.ok(flat(w.buildPlan('arm care','home',15)).some(e=>e.name==='J-Band external rotation'));
+assert.ok(!flat(w.buildPlan('shoulder pain','home',30)).some(e=>e.name.startsWith('J-Band')));
+assert.ok(!flat(w.buildPlan('external rotation strength, no J-bands','home',15)).some(e=>e.name.startsWith('J-Band')));
+const formatted=w.formatPlan(w.buildPlan('Improve shoulder external rotation strength','home',15));
+assert.ok(formatted.includes('J-Band external rotation'));
+assert.ok(!formatted.includes('Optional substitution'));
+assert.ok(!source.includes('Optional J-Band substitution'));
+console.log('J-Band library checks passed: ordinary goal-matched selection, gym defaults, explicit requests, unrelated goal exclusion and no optional substitution display.');
