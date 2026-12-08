@@ -2222,6 +2222,25 @@
   .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
+#dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#tab-workout-builder-btn,#panel-workout-builder){display:none!important}
+.dz-wb{max-width:900px}
+.dz-wb-form{display:grid;gap:12px;margin:18px 0}
+.dz-wb-form label,.dz-wb-form legend{color:#D7E9ED;font-weight:700;font-size:13px}
+.dz-wb-form textarea,.dz-wb-form select{box-sizing:border-box;width:100%;padding:12px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:5px;font:16px Inter,sans-serif}
+.dz-wb-form textarea{resize:vertical;min-height:100px}
+.dz-wb-form fieldset{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.dz-wb-form legend{margin-bottom:8px}
+.dz-wb-choice{display:flex;align-items:center;gap:10px;border:1px solid #39606B;border-radius:6px;padding:12px;cursor:pointer;background:#102A34}
+.dz-wb-choice:has(input:checked){border-color:#65D5DB;background:#193843}
+.dz-wb-choice input{accent-color:#008c95;flex:none}
+.dz-wb-choice small{display:block;font-weight:400;line-height:1.5;margin-top:4px;color:#B4CDD2}
+.dz-wb-plan{border-top:1px solid #41616C;padding-top:14px;margin:12px 0}
+.dz-wb-plan h3{color:#ECF7F8;margin:0 0 5px;font-size:19px}
+.dz-wb-plan h4{color:#8CD7DD;font-size:13px;margin:18px 0 5px}
+.dz-wb-exercise{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #29424D;color:#D9EDF0}
+.dz-wb-exercise p{font-size:12px;line-height:1.45;color:#B4CDD2;margin:4px 0 0}
+.dz-wb-exercise .dz-wb-dose{white-space:nowrap;font-size:12px;font-weight:700;color:#8CD7DD}
+@media(max-width:560px){.dz-wb-form fieldset{grid-template-columns:1fr}.dz-wb-exercise{gap:6px}.dz-wb-exercise .dz-wb-dose{white-space:normal;text-align:right;max-width:100px}}
   .dz-ws{margin-top:22px}
   .dz-ws-row{display:grid;grid-template-columns:minmax(120px,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:9px 5px;border-bottom:1px solid #29424D;color:#D9EDF0}
   .dz-ws-head{font-weight:800;color:#8CD7DD;background:#183943}
@@ -2685,6 +2704,7 @@
       <button class="tabbtn" data-tab="pitch-counts">Workload</button>
       <button class="tabbtn" data-tab="mechanics">Mechanical Changes</button>
       <button class="tabbtn" data-tab="strength">Strength &amp; Mobility</button>
+      <button class="tabbtn" data-tab="workout-builder" id="tab-workout-builder-btn" style="display:none;">Workout Builder</button>
       <button class="tabbtn" data-tab="at-home" id="tab-at-home-btn" style="display:none;">At-Home Plan</button>
       <button class="tabbtn" data-tab="notes">Notes</button>
       <button class="tabbtn" data-tab="evaluation" id="tab-evaluation-btn" style="display:none;">Evaluation</button>
@@ -2863,6 +2883,27 @@
         <button class="save-btn" id="strength-save">Save notes</button>
         <span class="save-status" id="status-strength">Saved</span>
       </div>
+    </div>
+    <!-- Local-only coach workout builder: no player data stored or transmitted. -->
+    <div class="panel" id="panel-workout-builder">
+      <section id="dz-workout-builder" class="dz-pitch-counts-shell dz-wb" hidden aria-label="Private workout builder">
+        <div class="dz-screening-head"><div><h2>Workout Builder</h2><p id="dz-wb-player"></p><p>Build a coach-reviewed workout from development goals and known PT diagnoses.</p></div><span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span></div>
+        <form id="dz-wb-form" class="dz-wb-form">
+          <label for="dz-wb-prompt">Diagnosis, physical limitations and development goals</label>
+          <textarea id="dz-wb-prompt" rows="4" maxlength="2000" required placeholder="e.g. Long head biceps tendon / shoulder pain, weak legs, needs to be more explosive"></textarea>
+          <fieldset><legend>Where will the athlete perform this workout?</legend>
+            <label class="dz-wb-choice"><input type="radio" name="dz-wb-location" value="gym"><span><strong>Gym workout</strong><small>Machines, cables, weights and benches.</small></span></label>
+            <label class="dz-wb-choice"><input type="radio" name="dz-wb-location" value="home" checked><span><strong>At-home workout</strong><small>Bodyweight, resistance bands and very light dumbbells.</small></span></label>
+          </fieldset>
+          <label for="dz-wb-duration">Target workout duration</label>
+          <select id="dz-wb-duration"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option></select>
+          <button type="submit" class="cloud-button">Generate workout</button>
+        </form>
+        <p class="dz-screening-help">Uses a built-in exercise library and keyword matching, not an AI service. Review the athlete's PT-approved restrictions and rehabilitation stage before assigning. This tool does not diagnose or replace an individualized PT plan.</p>
+        <p id="dz-wb-status" class="cloud-status" role="status" aria-live="polite"></p>
+        <div id="dz-wb-output" aria-live="polite"></div>
+        <button type="button" class="cloud-button secondary" id="dz-wb-copy" hidden>Copy workout</button>
+      </section>
     </div>
     <!-- Per-player monthly pitch counts -->
     <div class="panel" id="panel-pitch-counts">
@@ -3879,6 +3920,7 @@ document.getElementById('strength-save').addEventListener('click', async ()=>{
 document.querySelectorAll('.tabbtn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     if(btn.dataset.tab==='at-home' && !window.DZ_IS_ADMIN)return;
+    if(btn.dataset.tab==='workout-builder' && !(window.DZ_AUTHORIZED===true&&['admin','pitching_coach'].includes(window.DZ_ROLE)))return;
     if(btn.dataset.tab==='evaluation' && !['admin','pitching_coach','coach'].includes(window.DZ_ROLE))return;
     document.querySelectorAll('.tabbtn').forEach(b=>b.classList.remove('active'));
     document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
@@ -3984,6 +4026,7 @@ function showAdmin(){
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
   window.DZ_WORKLOAD_STRENGTH_RESET?.();
+  window.DZ_WORKOUT_BUILDER_RESET?.();
   window.DZ_SCREENING_RESET?.();
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
   currentPlayerId=null;
@@ -4022,6 +4065,7 @@ function showHome(){
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
   window.DZ_WORKLOAD_STRENGTH_RESET?.();
+  window.DZ_WORKOUT_BUILDER_RESET?.();
   window.DZ_SCREENING_RESET?.();
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
   currentPlayerId = null;
@@ -4076,6 +4120,7 @@ async function showPlayer(id){
   window.DZ_AT_HOME_ON_PLAYER?.(player);
   window.DZ_PITCH_COUNTS_ON_PLAYER?.(player);
   window.DZ_WORKLOAD_STRENGTH_ON_PLAYER?.(player);
+  window.DZ_WORKOUT_BUILDER_ON_PLAYER?.(player);
   window.DZ_SCREENING_ON_PLAYER?.(player);
   // Returning from a profile opens the corresponding directory section.
   DZ_DIRECTORY_TAB=dzIsExternal(player)?'external':'internal';
@@ -4222,6 +4267,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
 <script src="./pitch-distribution.js"></script>
 <script src="./pitch-counts.js"></script>
 <script src="./workload-strength.js"></script>
+<script src="./workout-builder.js"></script>
 <script src="./directory-weekly-counts.js"></script>
 <script src="./registration-policy.js"></script>
 <script src="./cloud.js"></script>

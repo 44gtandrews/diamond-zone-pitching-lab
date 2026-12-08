@@ -24,7 +24,7 @@ jobs:
       - name: Verify scripts are valid before publishing
         shell: bash
         run: |
-          for file in cloud.js registration-policy.js importer.js mechanical-changes.js movement-screening.js pitch-distribution.js pitch-counts.js directory-weekly-counts.js session-history.js session-ui.js at-home-plan.js trackman-pdf.js trackman-session.js upload-override-policy.js firebase-config.js; do
+          for file in cloud.js registration-policy.js importer.js mechanical-changes.js movement-screening.js pitch-distribution.js pitch-counts.js directory-weekly-counts.js session-history.js session-ui.js at-home-plan.js trackman-pdf.js trackman-session.js upload-override-policy.js firebase-config.js workout-builder.js; do
             node --check "$file"
           done
           node tests/trackman-session-smoke.test.js
@@ -51,6 +51,7 @@ jobs:
           python3 -c "import xml.etree.ElementTree as ET; ET.parse('dz-teal-background.svg'); ET.parse('dz-logo.svg')"
           node tests/profile-back-button-smoke.test.js
           node tests/profile-tab-order-smoke.test.js
+          node tests/workout-builder-smoke.test.js
 
       - name: Verify malicious input cannot become executable HTML
         run: node tests/security-xss-smoke.test.js
