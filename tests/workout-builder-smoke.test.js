@@ -71,3 +71,60 @@ assert.ok(source.includes('token===generation'));
 assert.ok(html.includes('id="dz-wb-add-all"'));
 assert.ok(!html.match(/<textarea id="dz-wb-prompt"[^>]*placeholder/));
 console.log('Screening prompt suggestions: baseline and trend grades, mobility sides, recovery, pain exclusion, targeted drills, prompt assembly and role-gated reads passed.');
+
+const flat=p=>p.groups.flatMap(g=>g.exercises);
+for(const [goal,band,regular] of [
+ ['Improve shoulder external rotation strength','J-Band external rotation','Cable external rotation'],
+ ['Improve shoulder internal rotation strength','J-Band internal rotation','Cable internal rotation'],
+ ['Improve middle trapezius strength','J-Band reverse fly','Prone T raise']
+]){
+ const homePlan=flat(w.buildPlan(goal,'home',15)),gymPlan=flat(w.buildPlan(goal,'gym',15));
+ assert.ok(homePlan.some(e=>e.name===band),goal+' should consider J-Bands without an explicit request');
+ assert.ok(gymPlan.some(e=>e.name===regular),goal+' should retain gym defaults');
+ assert.ok(!gymPlan.some(e=>e.name.startsWith('J-Band')));
+ assert.ok(!homePlan.some(e=>e.alternative));
+}
+for(const setting of ['home','gym']){
+ const lower=flat(w.buildPlan('weak legs, explosive power, hip mobility',setting,30));
+ assert.ok(!lower.some(e=>e.alternative||e.name.startsWith('J-Band')));
+ const chosen=flat(w.buildPlan('J-band external rotation strength',setting,15));
+ assert.ok(chosen.some(e=>e.name==='J-Band external rotation'));
+ assert.ok(!chosen.some(e=>e.name==='J-Band internal rotation'));
+ const elevated=flat(w.buildPlan('J-band elevated external rotation',setting,15));
+ assert.ok(elevated.some(e=>e.name==='J-Band elevated external rotation'));
+ const omitted=flat(w.buildPlan('shoulder strength, no J-bands',setting,30));
+ assert.ok(!omitted.some(e=>e.alternative||e.name.startsWith('J-Band')));
+ const mobility=flat(w.buildPlan('Improve shoulder external rotation mobility',setting,15));
+ assert.ok(!mobility.some(e=>e.name.startsWith('J-Band')));
+}
+assert.ok(flat(w.buildPlan('J-band arm care','home',15)).some(e=>e.name==='J-Band external rotation'));
+assert.ok(flat(w.buildPlan('arm care','home',15)).some(e=>e.name==='J-Band external rotation'));
+assert.ok(!flat(w.buildPlan('shoulder pain','home',30)).some(e=>e.name.startsWith('J-Band')));
+assert.ok(!flat(w.buildPlan('external rotation strength, no J-bands','home',15)).some(e=>e.name.startsWith('J-Band')));
+const formatted=w.formatPlan(w.buildPlan('Improve shoulder external rotation strength','home',15));
+assert.ok(formatted.includes('J-Band external rotation'));
+assert.ok(!formatted.includes('Optional substitution'));
+assert.ok(!source.includes('Optional J-Band substitution'));
+console.log('J-Band library checks passed: ordinary goal-matched selection, gym defaults, explicit requests, unrelated goal exclusion and no optional substitution display.');
+
+assert.equal(new Set(w.EXPANDED_BANK.map(e=>e.name)).size,w.EXPANDED_BANK.length);
+assert.ok(w.EXPANDED_BANK.length>=280);
+assert.ok(w.EXPANDED_BANK.every(e=>e.keys.length&&e.area&&e.equipment&&e.cue&&e.dose&&e.minutes>0));
+for(const g of ['anti-rotation core','rotational core strength','unilateral leg strength','hip hinge','landing','agility','ankle mobility','ankle strength','foot control','chest strength','triceps strength']){
+ const p=w.buildPlan(g,'home',30);
+ assert.ok(p.groups.length,g+' should generate exercises');
+ assert.ok(flat(p).some(e=>w.EXPANDED_BANK.some(n=>n.name===e.name)),g+' should select expanded exercises');
+}
+for(const setting of ['home','gym'])for(const goal of ['weak legs','shoulder strength','hip mobility','core strength','explosive power','ankle strength']){
+ const plan=w.buildPlan(goal,setting,30);
+ assert.ok(plan.estimated<=30);
+ assert.equal(new Set(flat(plan).map(e=>e.name)).size,flat(plan).length);
+ if(setting==='home')assert.ok(flat(plan).every(e=>!w.EXPANDED_BANK.some(n=>n.name===e.name&&!n.home)));
+ assert.ok(flat(plan).every(e=>!w.EXPANDED_BANK.some(n=>n.name===e.name&&n.advanced)));
+}
+const v0=flat(w.buildPlan('ankle strength','home',30,0)).map(e=>e.name);
+const v1=flat(w.buildPlan('ankle strength','home',30,1)).map(e=>e.name);
+assert.notDeepEqual(v0,v1);
+assert.ok(flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','gym',30)).some(e=>/Medicine ball/.test(e.name)));
+assert.ok(!flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','home',30)).some(e=>/Medicine ball/.test(e.name)));
+console.log('Expanded exercise library checks passed: unique names, equipment, advanced gating, goal mapping, duration and regenerated variety.');
