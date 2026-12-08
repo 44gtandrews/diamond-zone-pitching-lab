@@ -335,7 +335,7 @@ service cloud.firestore {
         && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if isAdmin() && libraryId == 'library';
     }
-    // Private movement screens are in their own collection, not staff-wide sections.
+    // Movement screens feed the assigned player's read-only workload history. Staff-only writes remain unchanged.
     match /players/{playerId}/movementScreens/{screenDate} {
       function playerExists() {
         return exists(/databases/$(database)/documents/players/$(playerId));
@@ -413,7 +413,8 @@ service cloud.firestore {
           && d.updatedBy == request.auth.token.email.lower()
           && d.updatedAt == request.time;
       }
-      allow get, list: if canScreen();
+      allow get, list: if canScreen() || (assignedParent(playerId) && playerExists()
+        && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
       allow create: if validScreen() && request.resource.data.revision == 1;
       allow update: if validScreen()
         && request.resource.data.templateId == resource.data.templateId
@@ -460,7 +461,9 @@ service cloud.firestore {
           && d.revision is int && d.revision >= 1
           && d.updatedBy == request.auth.token.email.lower() && d.updatedAt == request.time;
       }
-      allow get, list: if canStrength();
+      allow get, list: if canStrength() || (assignedParent(playerId)
+        && exists(/databases/$(database)/documents/players/$(playerId))
+        && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true);
       allow create: if validStrengthScreen() && request.resource.data.revision == 1;
       allow update: if validStrengthScreen() && request.resource.data.revision == resource.data.revision + 1;
       allow delete: if isAdmin();

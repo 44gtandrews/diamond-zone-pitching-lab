@@ -201,7 +201,7 @@ async function main(){
   await denied('users cannot modify server-only notification quota',
    setDoc(doc(admin,'_notificationQuota','2026-11-23'),{count:0}));
 
-  // Private screening records must be inaccessible even to ordinary read-only coaches.
+  // Assigned families may read their own screening data for workload trends. Other families and ordinary coaches cannot.
   const screenRef=db=>doc(db,'players','player-a','movementScreens','2026-11-24');
   const screenData=email=>({date:'2026-11-24',templateId:'example-v1',
    scores:[2,1,0,null,'P',2,0,1,2],revision:1,updatedBy:email,updatedAt:serverTimestamp()});
@@ -210,7 +210,9 @@ async function main(){
   await success('pitching coach reads screening',getDoc(screenRef(pitching)));
   await success('admin lists screening history',getDocs(collection(admin,'players','player-a','movementScreens')));
   await success('pitching coach lists screening history',getDocs(collection(pitching,'players','player-a','movementScreens')));
-  for(const [label,db] of [['ordinary coach',coach],['assigned parent',parentA],['other parent',parentB],['unapproved user',pending],['unverified user',unverified],['anonymous visitor',anonymous]]){
+  await success('assigned parent reads own movement screening',getDoc(screenRef(parentA)));
+  await success('assigned parent lists own movement screening history',getDocs(collection(parentA,'players','player-a','movementScreens')));
+  for(const [label,db] of [['ordinary coach',coach],['other parent',parentB],['unapproved user',pending],['unverified user',unverified],['anonymous visitor',anonymous]]){
     await denied(label+' cannot read private screening',getDoc(screenRef(db)));
     await denied(label+' cannot list private screening history',getDocs(collection(db,'players','player-a','movementScreens')));
   }
@@ -243,7 +245,7 @@ async function main(){
   await success('pitching coach creates standardized screen',setDoc(standardRef(pitching),standard));
   await success('admin reads standardized screen',getDoc(standardRef(admin)));
   await denied('ordinary coach cannot read standardized screen',getDoc(standardRef(coach)));
-  await denied('parent cannot read standardized screen',getDoc(standardRef(parentA)));
+  await success('assigned parent reads own standardized screen',getDoc(standardRef(parentA)));
   const change={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
   await denied('wrong standardized score count rejected',updateDoc(standardRef(pitching),{...change,scores:Array(9).fill(2)}));
   await denied('invalid last score rejected',updateDoc(standardRef(pitching),{...change,scores:[...Array(34).fill(2),3]}));
@@ -272,7 +274,7 @@ async function main(){
   const savedRaw=await getDoc(standardRef(admin));
   assert.equal(savedRaw.data().measurements,pack(readings));
   assert.equal(savedRaw.data().scores[0],0);
-  await denied('parent cannot read raw measurements',getDoc(standardRef(parentA)));
+  await success('assigned parent reads own raw measurements',getDoc(standardRef(parentA)));
   const completeReadings=Array.from({length:35},(_,i)=>[16,17,18,19,20,29,30,33,34].includes(i)?null:i===31||i===32?10:40);
   await success('fully populated movement and strength readings fit rule limits',updateDoc(standardRef(pitching),{revision:4,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp(),measurements:pack(completeReadings),strength:Array(10).fill(25),forceUnit:'lbf'}));
   await denied('older client cannot silently remove raw measurements',setDoc(standardRef(pitching),{...standard,revision:5,updatedAt:serverTimestamp()}));
@@ -292,7 +294,8 @@ async function main(){
    assert.equal(next.docs[0].id,'standard-v2_2026-11-30');
    cases++;console.log('PASS allow: '+label+' reads latest standardized screening');
   }
-  for(const [label,db] of [['ordinary coach',coach],['assigned parent',parentA],['other parent',parentB],['pending user',pending],['unverified user',unverified],['anonymous',anonymous]]){
+  await success('assigned parent queries own movement history',getDocs(latestQuery(parentA)));
+  for(const [label,db] of [['ordinary coach',coach],['other parent',parentB],['pending user',pending],['unverified user',unverified],['anonymous',anonymous]]){
    await denied(label+' cannot query private mobility directory',getDocs(latestQuery(db)));
   }
   await success('admin deletes newer legacy fixture',deleteDoc(newerLegacy(admin)));
@@ -302,7 +305,7 @@ async function main(){
   await success('pitching coach saves fully populated revised screening',setDoc(v3Ref(pitching),v3));
   await success('admin reads grip and revised screening',getDoc(v3Ref(admin)));
   await denied('ordinary coach cannot read revised screening',getDoc(v3Ref(coach)));
-  await denied('parent cannot read grip',getDoc(v3Ref(parentA)));
+  await success('assigned parent reads own grip',getDoc(v3Ref(parentA)));
   const v3change={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
   await denied('grip unit required',updateDoc(v3Ref(pitching),{...v3change,gripUnit:''}));
   await denied('negative grip rejected',updateDoc(v3Ref(pitching),{...v3change,grip:[-1,32]}));
@@ -318,7 +321,7 @@ async function main(){
   await success('pitching coach saves simplified screen with nonthrowing strength absent',setDoc(v4Ref(pitching),v4));
   await success('admin reads simplified screen',getDoc(v4Ref(admin)));
   await denied('coach cannot read simplified screen',getDoc(v4Ref(coach)));
-  await denied('parent cannot read simplified screen',getDoc(v4Ref(parentA)));
+  await success('assigned parent reads own simplified screen',getDoc(v4Ref(parentA)));
   await denied('strength reference cannot be rewritten',updateDoc(v4Ref(pitching),{...v3change,strengthReference:',,,,,'}));
   await denied('simplified throwing side cannot be reassigned',updateDoc(v4Ref(pitching),{...v3change,throwingHand:'R'}));
   await denied('simplified old measurement length rejected',updateDoc(v4Ref(pitching),{...v3change,measurements:pack(v3readings)}));
@@ -334,10 +337,17 @@ async function main(){
   await success('pitching coach saves fully populated workload strength',setDoc(strengthRef(pitching),strength));
   await success('admin reads workload strength',getDoc(strengthRef(admin)));
   await success('pitching coach lists workload strength',getDocs(collection(pitching,'players','player-a','strengthScreens')));
-  for(const [label,db] of [['ordinary coach',coach],['parent',parentA],['other parent',parentB],['anonymous',anonymous]]){
+  await success('assigned parent reads own workload strength',getDoc(strengthRef(parentA)));
+  await success('assigned parent lists own workload strength',getDocs(collection(parentA,'players','player-a','strengthScreens')));
+  for(const [label,db] of [['ordinary coach',coach],['other parent',parentB],['pending user',pending],['unverified user',unverified],['anonymous',anonymous]]){
    await denied(label+' cannot read private workload strength',getDoc(strengthRef(db)));
    await denied(label+' cannot query private workload strength',getDocs(collection(db,'players','player-a','strengthScreens')));
   }
+  await denied('assigned parent cannot create strength test',setDoc(doc(parentA,'players','player-a','strengthScreens','2026-12-01'),{...strength,date:'2026-12-01',updatedBy:'parent-a@example.test'}));
+  await denied('assigned parent cannot edit strength test',updateDoc(strengthRef(parentA),{revision:2,updatedBy:'parent-a@example.test',updatedAt:serverTimestamp()}));
+  await denied('assigned parent cannot delete strength test',deleteDoc(strengthRef(parentA)));
+  await denied('assigned parent cannot list other player strength',getDocs(collection(parentA,'players','player-b','strengthScreens')));
+  await denied('assigned parent cannot list other player movement',getDocs(collection(parentA,'players','player-b','movementScreens')));
   const strengthChange={revision:2,updatedBy:'pitcher@example.test',updatedAt:serverTimestamp()};
   await denied('negative force rejected',updateDoc(strengthRef(pitching),{...strengthChange,values:Array(12).fill(-1)}));
   await denied('force unit required',updateDoc(strengthRef(pitching),{...strengthChange,unit:''}));
