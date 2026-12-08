@@ -43,7 +43,7 @@ assert.match(html,/src="\.\/at-home-plan\.js"/);
 assert.match(build,/at-home-plan\.js/);
 
 const weekly=rules.split('match /players/{playerId}/atHomePlans/{weekId}')[1].split('match /players/{playerId}/atHomeDays/{libraryId}')[0];
-const library=rules.split('match /players/{playerId}/atHomeDays/{libraryId}')[1].split('match /playerCodes/{code}')[0];
+const library=rules.split('match /players/{playerId}/atHomeDays/{libraryId}')[1].split('match /players/{playerId}/movementScreens/{screenDate}')[0];
 assert.match(weekly,/allow get, list: if isAdmin\(\)/);
 assert.match(weekly,/allow create: if validPlan\(\)/);
 assert.match(weekly,/allow update: if validPlan\(\)/);
