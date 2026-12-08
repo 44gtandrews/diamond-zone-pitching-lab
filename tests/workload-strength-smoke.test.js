@@ -43,7 +43,8 @@ assert.ok(js.includes('dominantSeries(state.workload,state.mobility,hand,unit)')
 assert.ok(js.includes('dz-ws-series-toggle'));
 assert.ok(!html.includes('id="dz-ws-test"'));
 assert.ok(html.includes('DZ_WORKLOAD_STRENGTH_OPEN?.(currentPlayerId)'));
-assert.ok(js.includes("['admin','pitching_coach'].includes(window.DZ_ROLE)"));
+assert.ok(js.includes("canViewWorkload(window.DZ_ROLE,window.DZ_PARENT_PLAYER_ID,id)"));
+assert.ok(js.includes("canEditWorkload(window.DZ_ROLE)&&window.DZ_EDIT_ENABLED===true"));
 assert.ok(js.includes("collection('movementScreens').get({source:'server'})"));
 assert.ok(js.includes('runTransaction'));
 assert.ok(cloud.includes('playerStrengthScreens'));
@@ -77,3 +78,10 @@ assert.ok(html.includes('id="dz-ws-save-row"'));
 const familyScript=fs.readFileSync('workload-strength.js','utf8');
 assert.ok(familyScript.includes('if(!editable()||!state.loaded||!state.draft||state.saving)return;'));
 console.log('Assigned player read-only workload access checks passed.');
+
+const history=w.savedAssessments([a],[b],m);
+assert.equal(history.length,2);
+assert.equal(history[0].id,'workload_'+a.date);
+assert.equal(history[1].id,b.templateId+'_'+b.date);
+assert.deepEqual(history[1].values.slice(0,4),[120,130,100,110]);
+assert.equal(history[1].gripUnit,'kgf');
