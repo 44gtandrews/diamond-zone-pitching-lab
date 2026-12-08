@@ -2205,6 +2205,20 @@
   #dz-screening-status.dz-screening-error{padding:10px 12px;background:#39252A;border-left:3px solid #F69BA8;border-radius:4px}
   .dz-screening-key{margin:6px 0 0;font:500 11px/1.5 Inter,sans-serif;color:#B4CDD2}
   .dz-screening-key summary{color:#70C9D1;cursor:pointer;font-weight:700;line-height:1.5}
+.dz-screening-info{display:inline-block;vertical-align:middle;margin:0 0 0 6px}
+.dz-screening-info summary{display:inline-grid;place-items:center;width:23px;height:23px;box-sizing:border-box;border:1px solid #70C9D1;border-radius:50%;list-style:none;font:700 13px/1 Inter,sans-serif}
+.dz-screening-info summary::-webkit-details-marker{display:none}
+.dz-screening-info summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.dz-screening-info[open]{display:block;margin:6px 0 0}
+.dz-screening-info-content{margin:6px 0;padding:8px;background:#193843;border:1px solid #41616C;border-radius:5px;white-space:normal}
+.dz-screening-info-content strong{font-size:11px;color:#8CD7DD}
+.dz-strength-recommendations{font-size:12px;line-height:1.45;text-align:left;vertical-align:top;color:#D1E5E9}
+.dz-strength-rec-heading{margin:14px 0 6px;font-size:14px;color:#D9EDF0}
+.dz-strength-rec-item{padding:9px;margin:8px 0;border:1px solid #41616C;border-left:3px solid #F4B76A;border-radius:5px;background:#19313B}
+.dz-strength-rec-item[data-priority="0"]{border-left-color:#FF7889}
+.dz-strength-rec-item p,.dz-strength-rec-note{font-size:11px;white-space:normal;margin:5px 0;color:#B4CDD2}
+.dz-strength-rec-drill summary{cursor:pointer;color:#8CD7DD;font-weight:600;margin:5px 0}
+.dz-ws-recommendations{border-top:1px solid #41616C;padding-top:8px}
   .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
@@ -2835,7 +2849,7 @@
         </div>
         <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Historical assessments are shown in this same layout, recalculated from compatible saved readings. Converted columns are read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
         <p class="dz-screening-help">Strength coaching colors: green ≥90% of initial same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. The first full assessment establishes each measured exercise baseline; if unavailable, the first Workload reading does. These are provisional monitoring bands, not age norms or injury-risk thresholds. Use identical setup and test conditions.</p>
-        <p class="dz-screening-help">Hover over a test name or open its Scoring key for provisional coaching targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
+        <p class="dz-screening-help">Tap the i icon beside a test for setup instructions and provisional scoring targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
         <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
       </section>

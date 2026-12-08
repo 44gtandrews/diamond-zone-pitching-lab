@@ -57,6 +57,7 @@ assert.equal(timeline.length,2);assert.equal(timeline[0].points,14);assert.equal
 assert.equal(timeline[1].source,'Workload');assert.equal(timeline[1].complete,true);
 assert.equal(w.scoreHistory([follow],[initial],'',m).length,0);
 assert.ok(html.includes('id="dz-ws-score-history"'));
+assert.ok(js.includes('DZ_STRENGTH_RECOMMENDATION_RENDER'));assert.ok(js.includes('Recommended strength drills · latest saved test'));
 let selected=new Set();selected=w.toggleSelection(selected,'er');assert.deepEqual([...selected],['er']);selected=w.toggleSelection(selected,'ir');assert.deepEqual([...selected],['er','ir']);selected=w.toggleSelection(selected,'er');assert.deepEqual([...selected],['ir']);selected=w.toggleSelection(selected,'ir');assert.equal(selected.size,0);
 const sample=[{date:'2026-11-20',id:'a',value:20},{date:'2026-11-22',id:'b',value:null},{date:'2026-11-24',id:'c',value:30},{date:'2026-12-01',id:'d',value:40}];
 const stat=w.pointStats(sample,sample[2]);assert.equal(stat.previous,20);assert.equal(stat.average,30);assert.equal(stat.previousChange,50);assert.equal(stat.averageChange,0);assert.equal(w.pointStats(sample,sample[0]).previousChange,null);

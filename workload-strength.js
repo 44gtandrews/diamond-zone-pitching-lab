@@ -73,10 +73,18 @@ function renderInputs(){
  const grading=window.DZ_MOVEMENT_SCREENING;
  const refs=()=>grading?.initialReference(d.date,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d),TESTS.map(t=>t.key))||[];
  const hints=[];
- const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs()[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}const total=box.querySelector('.dz-ws-draft-score');if(total){const report=grading.baselineReport(d,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d));total.textContent='Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial');total.dataset.total=!report.complete?'partial':report.points===14?'pass':report.points>=7?'limited':'fail';}};
+ const rec=node('div','dz-strength-recommendations dz-ws-recommendations');
+ const refreshRecommendations=()=>{if(!grading||!window.DZ_STRENGTH_RECOMMENDATION_RENDER)return;
+  const history=state.workload.filter(v=>v.date!==d.date).concat(d);
+  const latestScreen=state.mobility.filter(v=>v.date<=d.date).slice().sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+  const report=grading.baselineReport(d,state.hand,state.mobility,history);
+  const lateral=grading.forceGrade(grading.forceFor(d,'lateral',state.hand),refs()[3]??null);
+  window.DZ_STRENGTH_RECOMMENDATION_RENDER(rec,grading.strengthRecommendations(report,grading.hasScreenFlag(latestScreen),[{key:'lateral',grade:lateral}]));
+ };
+ const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs()[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}const total=box.querySelector('.dz-ws-draft-score');if(total){const report=grading.baselineReport(d,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d));total.textContent='Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial');total.dataset.total=!report.complete?'partial':report.points===14?'pass':report.points>=7?'limited':'fail';}refreshRecommendations();};
  const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','',state.hand==='L'?'Left · Throwing arm':state.hand==='R'?'Left · Optional':'Left'),node('span','',state.hand==='R'?'Right · Throwing arm':state.hand==='L'?'Right · Optional':'Right'));box.append(head);
  for(const [i,t] of TESTS.entries()){
-  const row=node('div','dz-ws-row'),label=node('label','',t.label+(t.key==='grip'?' · lbs':''));label.title=t.guide;row.append(label);
+  const row=node('div','dz-ws-row'),label=node('label','',t.label+(t.key==='grip'?' · lbs':''));label.title=t.guide;if(window.DZ_SCREENING_INFO_CONTROL)label.append(window.DZ_SCREENING_INFO_CONTROL(t.label,t.guide,null));row.append(label);
   const grip=t.key==='grip',arr=grip?d.grip:d.values,unit=grip?'lbf':d.unit;
   const display=v=>{if(!grip||d.gripUnit==='lbf')return v;const converted=reading(v,d.gripUnit,'lbf');return converted===null?null:Number(converted.toFixed(2));};
   for(let side=0;side<2;side++){
@@ -84,7 +92,7 @@ function renderInputs(){
    input.addEventListener('change',()=>{if(!permitted()||state.saving)return;const v=input.value===''&&!input.validity.badInput?null:input.valueAsNumber;const stored=grip&&v!==null&&d.gripUnit&&d.gripUnit!=='lbf'?reading(v,'lbf',d.gripUnit):v;if(!force(v)||!force(stored)){input.value=display(arr[index])??'';message('Enter a nonnegative force reading.',true);return;}if(grip&&!d.gripUnit)d.gripUnit='lbf';arr[index]=stored;refreshGrades();});const field=node('div','dz-ws-strength-field');field.append(input);if(state.hand===(side?'R':'L')){const hint=node('span','dz-strength-grade');field.append(hint);hints.push({hint,input,key:t.key,i});}row.append(field);
   }box.append(row);
  }
- if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'),node('div','dz-strength-grade dz-ws-draft-score'));refreshGrades();}
+ if(state.hand){box.append(node('div','dz-strength-grade dz-ws-ratio'),node('div','dz-strength-grade dz-ws-draft-score'),node('h3','dz-strength-rec-heading','Recommended strength drills · selected test'),rec);refreshGrades();}
  $('dz-ws-save').disabled=state.saving||!state.loaded;
  for(const id of ['dz-ws-date','dz-ws-title','dz-ws-unit'])$(id).disabled=state.saving||!state.loaded;
 }
@@ -97,6 +105,8 @@ function renderScoreHistory(){
  const last=data[data.length-1],summary=node('div','dz-ws-score-summary');
  const strong=node('strong','',last.scored?last.points+'/'+(2*last.scored):'—');
  summary.append(strong,node('span','','Latest strength score · '+last.scored+'/7 graded · '+last.date));box.append(summary);
+ const grading=window.DZ_MOVEMENT_SCREENING,latestScreen=state.mobility.filter(v=>v.date<=last.date).slice().sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+ if(grading&&window.DZ_STRENGTH_RECOMMENDATION_RENDER){const latestRec=node('div','dz-strength-recommendations');const record=last.source==='Workload'?state.workload.find(v=>v.date===last.date):state.mobility.find(v=>v.templateId+'_'+v.date===last.id);const extra=record?[{key:'lateral',grade:grading.forceGrade(grading.forceFor(record,'lateral',state.hand),grading.initialReference(last.date,state.hand,state.mobility,state.workload,['lateral'])[0])}]:[];window.DZ_STRENGTH_RECOMMENDATION_RENDER(latestRec,grading.strengthRecommendations(last,grading.hasScreenFlag(latestScreen),extra));box.append(node('h3','dz-strength-rec-heading','Recommended strength drills · latest saved test'),latestRec);}
  const W=720,H=240,x0=48,x1=685,y0=20,y1=190;
  const dates=[...new Set(data.map(d=>d.date))],first=Date.parse(dates[0]+'T12:00:00Z'),lastTime=Date.parse(dates[dates.length-1]+'T12:00:00Z'),range=lastTime-first;
  const X=d=>range?x0+(Date.parse(d.date+'T12:00:00Z')-first)/range*(x1-x0):(x0+x1)/2,Y=v=>y1-v/14*(y1-y0);

@@ -50,6 +50,34 @@ const GUIDE={
   "Lower trap — prone Y (optional)": "Raw force only. Standardize prone Y angle, wrist position and trunk control. Compare to baseline; no universal youth pass cutoff."
 };
 const guideFor=name=>Object.prototype.hasOwnProperty.call(GUIDE,name)?GUIDE[name]:null;
+const INSTRUCTIONS={
+ '90/90 shoulder IR':'Lie supine with shoulder and elbow at 90°. Stabilize the shoulder blade; rotate the forearm toward the feet to the controlled endpoint and measure from vertical.',
+ '90/90 shoulder ER':'Use the same supine 90/90 setup. Rotate the forearm toward the head while keeping the scapula and upper arm still. Measure from vertical; never force range.',
+ 'Horizontal adduction':'Lie supine with shoulder flexed 90°. Stabilize the scapula and bring the upper arm across the chest without trunk rotation.',
+ 'Overhead flexion':'Lie supine with knees bent and ribs down. Raise the straight arm overhead, stopping before the back arches. Measure the shoulder angle.',
+ 'Elbow extension deficit':'Support the upper arm and straighten the elbow comfortably. Measure degrees remaining before full extension (0°); do not force hyperextension.',
+ 'Forearm pronation':'Sit with elbow tucked and bent 90°, thumb up. Turn the palm down without rotating the upper arm; measure from neutral.',
+ 'Forearm supination':'Use the same seated setup. Turn the palm up without rotating the shoulder; measure from neutral.',
+ 'Seated trunk rotation':'Sit upright with hips and knees at 90°, feet supported and arms across chest. Rotate each way without moving the pelvis; measure from neutral.',
+ 'Seated thoracic extension (single score)':'Sit tall with arms across chest. Extend through the upper back without arching the lower back or flaring ribs. Observe quality.',
+ 'Seated lateral flexion':'Sit tall, feet supported. Bend the trunk each way without twisting or lifting a hip. Observe range and control.',
+ 'Wall angels (5 reps)':'Stand against a wall, ribs down. Slide arms from a goalpost shape upward and back five times; do not force wall contact or arch the back.',
+ 'Seated hip IR':'Sit with hips and knees at 90°. Keep thigh and pelvis still, move foot outward, and measure shin angle from vertical.',
+ 'Seated hip ER':'Use the same seated setup. Move foot inward without shifting thigh or pelvis; measure shin angle from vertical.',
+ 'Prone hip extension':'Lie face down, knee straight. Lift thigh slightly with pelvis down and lower back still; measure extension from neutral.',
+ 'Supine hip flexion':'Lie on the back. Bring one bent knee toward the chest while keeping the opposite leg down; stop before the pelvis rolls.',
+ 'Side lunge (3 reps/side)':'Step sideways, sit hips back over loaded leg and keep heel down. Return to center; perform three controlled reps per side.',
+ 'Knee-to-wall dorsiflexion':'Face a wall, foot flat. Move knee toward wall over toes without heel lift; measure farthest toe-to-wall distance allowing contact.',
+ 'Single-leg squat (3 reps/side)':'Stand on one leg and perform three shallow controlled squats, heel down, pelvis level and knee tracking over foot.',
+ 'Shoulder IR — arm at side':'Elbow tucked at 90° with towel at side. Secure the dynamometer at wrist; build force inward without torso or elbow movement.',
+ 'Shoulder ER — arm at side':'Use the same elbow-at-side setup and wrist placement. Build force outward without turning torso or lifting elbow.',
+ 'Scaption — thumb up (90°)':'Raise arm in scapular plane, thumb up, to 90°. Apply resistance at the standardized wrist location; avoid shrugging or leaning.',
+ 'Middle trap — prone T (optional)':'Lie prone, arm out at 90°, thumb up. Resist downward force at the standardized wrist location; keep trunk still.',
+ 'Lower trap — prone Y (optional)':'Lie prone, arm angled overhead around 120–135°, thumb up. Resist downward force without arching or shrugging.',
+ 'Grip strength (lbs)':'Sit with elbow bent 90° and wrist neutral. Use the same handgrip dynamometer setting and squeeze with consistent technique. Record pounds.',
+ 'Throwing-arm ER / IR ratio':'Calculated from same-side ER force divided by IR force using matching units. No separate physical test.'
+};
+const instructionFor=name=>Object.hasOwn(INSTRUCTIONS,name)?INSTRUCTIONS[name]:null;
 const sourceGroups=[
  {name:'Shoulder / Scapula',tests:['90/90 shoulder IR','90/90 shoulder ER','Horizontal adduction','Overhead flexion']},
  {name:'Elbow / Forearm',tests:['Elbow extension deficit','Forearm pronation','Forearm supination']},
@@ -205,6 +233,27 @@ function strengthReport(d){
  const grades=values.map((v,i)=>forceGrade(v,ref[i]));grades.push(balanceGrade(values[0],values[1]));
  return {grades,...totals(grades.map(g=>g.score),0,7)};
 }
+// Coaching suggestions use the existing longitudinal grades, not age norms.
+const DRILLS={
+ ir:{label:'Shoulder internal rotation',drills:[['Band IR at side','Elbow tucked at 90°; rotate inward against a light band without turning the torso.'],['IR isometric hold','Press inward against light fixed resistance with elbow tucked.']]},
+ er:{label:'Shoulder external rotation',drills:[['Band ER at side','Elbow tucked at 90°; rotate outward against a light band without shrugging.'],['Side-lying ER','Lie on the opposite side, elbow bent at 90°; rotate a light weight upward without rolling back.']]},
+ scaption:{label:'Scaption',drills:[['Thumb-up scaption raise','Raise light weights in the scapular plane to comfortable shoulder height, ribs down.'],['Wall slide','Slide forearms up a wall with gentle pressure; keep ribs down.']]},
+ lateral:{label:'Lateral raise',drills:[['Light lateral raise','Lift arms sideways to comfortable height without shrugging or swinging.'],['Abduction isometric','Press upper arm gently sideways into a wall or pad without leaning.']]},
+ t:{label:'Middle trapezius / prone T',drills:[['Prone T raise','Lie prone with arms in a T, thumbs up; lift gently without arching.'],['Chest-supported row','Pull elbows back with light load while keeping trunk supported.']]},
+ y:{label:'Lower trapezius / prone Y',drills:[['Prone Y raise','Lie prone with arms in a Y, thumbs up; reach long and lift without shrugging.'],['Wall Y lift-off','Slide hands to a comfortable Y and lift slightly off wall without arching.']]},
+ grip:{label:'Grip strength',drills:[['Farmer carry','Carry light dumbbells with neutral wrists, tall posture and controlled steps.'],['Soft ball squeeze','Squeeze a soft ball with wrist neutral, then fully relax.']]}
+};
+function hasScreenFlag(d){return !!d&&(!!d.preScreen?.includes('yes')||!!d.scores?.includes('P'));}
+function strengthRecommendations(report,flagged=false,extra=[]){
+ if(flagged)return {blocked:true,items:[],message:'Screening flag present. Review pain, fatigue or restrictions with staff; do not prescribe extra strength work until appropriate to proceed.'};
+ const grades=report?.grades||[],items=[];
+ const add=(key,g,reason)=>{if(!DRILLS[key]||!(g?.score===0||g?.score===1))return;const old=items.find(x=>x.key===key);if(old){old.score=Math.min(old.score,g.score);old.reasons.push(reason);return;}items.push({key,...DRILLS[key],score:g.score,reasons:[reason]});};
+ STRENGTH_KEYS.forEach((key,i)=>add(key,grades[i],grades[i]?.detail||'Below baseline'));
+ if(grades[6]?.score===0||grades[6]?.score===1)add('er',grades[6],'ER/IR balance: '+grades[6].detail+'; verify both readings and protocol');
+ for(const entry of extra)add(entry.key,entry.grade,entry.grade?.detail||'Below baseline');
+ items.sort((a,b)=>a.score-b.score);
+ return {blocked:false,items,message:items.length?'Coach-selected drills for flagged metrics. Confirm a repeatable, recovered reading before increasing load.':grades.some(g=>g?.score!==null&&g?.score!==undefined)?'No weakness flagged by the available baseline grades. This does not establish age-level strength or injury readiness.':'Enter readings and establish a baseline to generate recommendations.'};
+}
 function assessmentTotal(d){
  const base=d.scores.slice();if(d.templateId===NEW_ID)base.push(...strengthReport(d).grades.map(g=>g.score));
  return totals(base,0,base.length);
@@ -272,7 +321,7 @@ function unifiedHistory(history,profileHand,workload=[]){
  return history.map(d=>projectHistoryRecord(d,profileHand,history,workload)).filter(Boolean)
    .sort((a,b)=>a.date.localeCompare(b.date)||String(a.projectedFrom||NEW_ID).localeCompare(String(b.projectedFrom||NEW_ID)));
 }
-const api={initialReference,baselineReport,projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={instructionFor,hasScreenFlag,strengthRecommendations,initialReference,baselineReport,projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -292,6 +341,27 @@ function node(tag,cls,text){
  if(text!==undefined)el.textContent=text;
  return el;
 }
+function infoControl(name,instruction,guide){
+ const info=node('details','dz-screening-key dz-screening-info');
+ const summary=node('summary','','i');summary.setAttribute('aria-label','Instructions for '+name);summary.title='How to perform '+name;
+ info.append(summary);
+ const content=node('div','dz-screening-info-content');
+ if(instruction)content.append(node('strong','','How to test'),node('p','',instruction));
+ if(guide)content.append(node('strong','','Scoring / notes'),node('p','',guide));
+ info.append(content);return info;
+}
+function paintRecommendations(el,result){
+ el.replaceChildren(node('p','dz-strength-rec-note',result.message));
+ for(const item of result.items){
+  const card=node('div','dz-strength-rec-item');card.dataset.priority=String(item.score);
+  card.append(node('strong','',item.label+' · '+(item.score===0?'Priority review':'Monitor / develop')),node('p','',item.reasons.join(' · ')));
+  for(const [name,cue] of item.drills){const d=node('details','dz-strength-rec-drill');d.append(node('summary','',name),node('p','',cue));card.append(d);}
+  el.append(card);
+ }
+ if(result.items.length)el.append(node('p','dz-strength-rec-note','Use light, supervised, pain-free resistance; start with controlled technique (1–2 sets of 8–12 reps where appropriate). Adjust to throwing workload and recovery. Holds/carries use short, comfortable bouts. Coaching suggestions, not rehabilitation or clearance.'));
+}
+window.DZ_STRENGTH_RECOMMENDATION_RENDER=paintRecommendations;
+window.DZ_SCREENING_INFO_CONTROL=infoControl;
 function message(text,error=false){status.textContent=text;status.classList.toggle('dz-screening-error',error);}
 function revealColumn(date){
  const field=Array.from(list.querySelectorAll('.dz-screening-title')).find(el=>el.dataset.date===date&&!el.disabled);
@@ -373,6 +443,7 @@ function render(){
   for(const {el,index,input} of cell.strengthHints){const g=report.grades[index];el.textContent=g.detail;el.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';if(input)input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}
   if(cell.strengthTotal)paintTotal(cell.strengthTotal,report,true);
   if(cell.assessmentTotal)paintTotal(cell.assessmentTotal,assessmentTotal(cell.col));
+  if(cell.recommendations)paintRecommendations(cell.recommendations,strengthRecommendations(report,hasScreenFlag(col)));
  }
  const markDirty=cell=>{cell.col.dirty=true;cell.label.textContent='Unsaved';cell.save.disabled=false;};
  function groupHeader(name){
@@ -381,13 +452,9 @@ function render(){
  }
  function rowWithLabel(name){
   const tr=node('tr'),th=node('th','dz-screening-label',name);th.scope='row';
-  const guide=modern&&name==='90/90 shoulder ER'?'Throwing arm: 2 ≥100°, 1 90–<100°, 0 <90°. Non-throwing arm: 2 ≥90°, 1 75–<90°, 0 <75°. Choose throwing hand above; unknown hand requires manual scoring. Provisional coaching targets, not clearance criteria.':modern&&name==='Grip strength'?'Use a handgrip dynamometer, same handle setting and test position each time. Record left/right force in pounds (lbs). No universal youth passing cutoff.':standard?guideFor(name):null;
-  if(guide){
-   th.title=guide;
-   const info=node('details','dz-screening-key');
-   const summary=node('summary','','Scoring key');summary.setAttribute('aria-label','Scoring key for '+name);
-   info.append(summary,node('p','',guide));th.append(info);
-  }
+  const guide=modern&&name==='90/90 shoulder ER'?'Throwing arm: 2 ≥100°, 1 90–<100°, 0 <90°. Non-throwing arm: 2 ≥90°, 1 75–<90°, 0 <75°. Choose throwing hand above; unknown hand requires manual scoring. Provisional coaching targets, not clearance criteria.':modern&&name==='Grip strength (lbs)'?'Use a handgrip dynamometer, same handle setting and test position each time. Record left/right force in pounds (lbs). No universal youth passing cutoff.':standard?guideFor(name):null;
+  const instruction=instructionFor(name);
+  if(guide||instruction)th.append(infoControl(name,instruction,guide));
   tr.append(th);return tr;
  }
  function selectChoices(options,value,aria,disabled){
@@ -421,7 +488,7 @@ function render(){
     const td=node('td','dz-screening-score-cell');
     const select=selectChoices([[null,'— Not answered'],['no','No'],['yes','Yes — flag']],cell.col.preScreen[i],question+' on '+cell.col.date,cell.col.saving);
     const paint=()=>{select.dataset.score=select.value==='yes'?'P':select.value==='no'?'2':'blank';};paint();
-    select.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;cell.col.preScreen[i]=select.value||null;paint();markDirty(cell);if(select.value==='yes')message('Pre-screen flag: review before testing. Do not test through pain or active restrictions.',true);});
+    select.addEventListener('change',()=>{if(!permitted()||cell.col.saving)return;cell.col.preScreen[i]=select.value||null;paint();markDirty(cell);refreshStrength(cell);if(select.value==='yes')message('Pre-screen flag: review before testing. Do not test through pain or active restrictions.',true);});
     td.append(select);tr.append(td);
    }
    tbody.append(tr);
@@ -552,13 +619,15 @@ function render(){
   const ratio=rowWithLabel('Throwing-arm ER / IR ratio');
   const strengthRow=rowWithLabel('Strength total / 14');strengthRow.className='dz-screening-total';
   const assessmentRow=rowWithLabel('Combined assessment / 60');assessmentRow.className='dz-screening-overall';
+  const recommendationsRow=rowWithLabel('Recommended strength drills');
   for(const cell of colCells){
    const td=node('td','dz-screening-score-cell'),hint=node('span','dz-strength-grade');td.append(hint);ratio.append(td);cell.strengthHints.push({el:hint,index:6});
    cell.strengthTotal=node('td','dz-screening-total-value');strengthRow.append(cell.strengthTotal);
    cell.assessmentTotal=node('td','dz-screening-total-value');assessmentRow.append(cell.assessmentTotal);
+   cell.recommendations=node('td','dz-strength-recommendations');recommendationsRow.append(cell.recommendations);
    refreshStrength(cell);
   }
-  tbody.append(ratio,strengthRow,assessmentRow);
+  tbody.append(ratio,strengthRow,assessmentRow,recommendationsRow);
  }
  table.append(tbody);
  // Converted columns are read-only; raw historical records are never replaced or deleted.
