@@ -106,3 +106,25 @@ assert.ok(formatted.includes('J-Band external rotation'));
 assert.ok(!formatted.includes('Optional substitution'));
 assert.ok(!source.includes('Optional J-Band substitution'));
 console.log('J-Band library checks passed: ordinary goal-matched selection, gym defaults, explicit requests, unrelated goal exclusion and no optional substitution display.');
+
+assert.equal(new Set(w.EXPANDED_BANK.map(e=>e.name)).size,w.EXPANDED_BANK.length);
+assert.ok(w.EXPANDED_BANK.length>=280);
+assert.ok(w.EXPANDED_BANK.every(e=>e.keys.length&&e.area&&e.equipment&&e.cue&&e.dose&&e.minutes>0));
+for(const g of ['anti-rotation core','rotational core strength','unilateral leg strength','hip hinge','landing','agility','ankle mobility','ankle strength','foot control','chest strength','triceps strength']){
+ const p=w.buildPlan(g,'home',30);
+ assert.ok(p.groups.length,g+' should generate exercises');
+ assert.ok(flat(p).some(e=>w.EXPANDED_BANK.some(n=>n.name===e.name)),g+' should select expanded exercises');
+}
+for(const setting of ['home','gym'])for(const goal of ['weak legs','shoulder strength','hip mobility','core strength','explosive power','ankle strength']){
+ const plan=w.buildPlan(goal,setting,30);
+ assert.ok(plan.estimated<=30);
+ assert.equal(new Set(flat(plan).map(e=>e.name)).size,flat(plan).length);
+ if(setting==='home')assert.ok(flat(plan).every(e=>!w.EXPANDED_BANK.some(n=>n.name===e.name&&!n.home)));
+ assert.ok(flat(plan).every(e=>!w.EXPANDED_BANK.some(n=>n.name===e.name&&n.advanced)));
+}
+const v0=flat(w.buildPlan('ankle strength','home',30,0)).map(e=>e.name);
+const v1=flat(w.buildPlan('ankle strength','home',30,1)).map(e=>e.name);
+assert.notDeepEqual(v0,v1);
+assert.ok(flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','gym',30)).some(e=>/Medicine ball/.test(e.name)));
+assert.ok(!flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','home',30)).some(e=>/Medicine ball/.test(e.name)));
+console.log('Expanded exercise library checks passed: unique names, equipment, advanced gating, goal mapping, duration and regenerated variety.');
