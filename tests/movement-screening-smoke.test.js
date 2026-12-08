@@ -57,7 +57,7 @@ assert.equal(m.PRE_SCREEN.length,3);
 for(const name of [...m.STANDARD_GROUPS.flatMap(g=>g.tests.map(t=>t.name)),...m.PRE_SCREEN,...m.STRENGTH])assert.ok(m.guideFor(name)?.length>20,name+' should have a scoring key');
 assert.equal(m.guideFor('Example 1'),null);
 assert.equal(m.guideFor('__proto__'),null);
-assert.ok(script.includes("th.title=guide"));
+assert.ok(script.includes("infoControl(name,instruction,guide)"));
 assert.ok(script.includes("node('details','dz-screening-key dz-screening-info')"));
 assert.ok(script.includes("revealColumn(date);return;"));
 assert.ok(script.includes("revealColumn(date);"));
