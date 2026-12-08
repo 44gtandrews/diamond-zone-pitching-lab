@@ -2205,6 +2205,20 @@
   #dz-screening-status.dz-screening-error{padding:10px 12px;background:#39252A;border-left:3px solid #F69BA8;border-radius:4px}
   .dz-screening-key{margin:6px 0 0;font:500 11px/1.5 Inter,sans-serif;color:#B4CDD2}
   .dz-screening-key summary{color:#70C9D1;cursor:pointer;font-weight:700;line-height:1.5}
+.dz-screening-info{display:inline-block;vertical-align:middle;margin:0 0 0 6px}
+.dz-screening-info summary{display:inline-grid;place-items:center;width:23px;height:23px;box-sizing:border-box;border:1px solid #70C9D1;border-radius:50%;list-style:none;font:700 13px/1 Inter,sans-serif}
+.dz-screening-info summary::-webkit-details-marker{display:none}
+.dz-screening-info summary:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.dz-screening-info[open]{display:block;margin:6px 0 0}
+.dz-screening-info-content{margin:6px 0;padding:8px;background:#193843;border:1px solid #41616C;border-radius:5px;white-space:normal}
+.dz-screening-info-content strong{font-size:11px;color:#8CD7DD}
+.dz-strength-recommendations{font-size:12px;line-height:1.45;text-align:left;vertical-align:top;color:#D1E5E9}
+.dz-strength-rec-heading{margin:14px 0 6px;font-size:14px;color:#D9EDF0}
+.dz-strength-rec-item{padding:9px;margin:8px 0;border:1px solid #41616C;border-left:3px solid #F4B76A;border-radius:5px;background:#19313B}
+.dz-strength-rec-item[data-priority="0"]{border-left-color:#FF7889}
+.dz-strength-rec-item p,.dz-strength-rec-note{font-size:11px;white-space:normal;margin:5px 0;color:#B4CDD2}
+.dz-strength-rec-drill summary{cursor:pointer;color:#8CD7DD;font-weight:600;margin:5px 0}
+.dz-ws-recommendations{border-top:1px solid #41616C;padding-top:8px}
   .dz-screening-key p{white-space:normal;overflow-wrap:anywhere;margin:7px 0 2px;color:#D1E5E9;font-size:11px}
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
@@ -2217,7 +2231,16 @@
   #dz-ws-chart svg{display:block;width:100%;height:auto;max-height:420px}
   .dz-ws-chart-legend{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;font-size:12px;font-weight:700;margin:12px 0 16px}
   .dz-ws-series-toggle{display:inline-flex;align-items:center;gap:6px;border:1px solid #41616C;border-radius:5px;background:#19313B;color:#D9EDF0;padding:8px;font:600 11px Inter,sans-serif;cursor:pointer}
-  .dz-ws-series-toggle[aria-pressed="false"]{opacity:.55;background:transparent;text-decoration:line-through}
+  .dz-ws-series-toggle[aria-pressed="false"]{opacity:.62;background:transparent}
+.dz-ws-series-toggle[aria-pressed="true"]{border-color:#87B6C2}
+.dz-ws-chart-frame{position:relative}
+.dz-ws-chart-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:calc(100% - 8px);box-sizing:border-box;background:#091923;border:1px solid #698B98;border-radius:7px;padding:9px 11px;color:#F0F7FA;font-size:12px;line-height:1.55;box-shadow:0 4px 18px #0008}
+.dz-ws-chart-tooltip[hidden]{display:none!important}
+.dz-ws-chart-tooltip strong{display:block;font-size:13px}
+.dz-ws-chart-metric{transition:opacity .12s ease}
+.dz-ws-chart-hit{cursor:crosshair}
+.dz-ws-chart-hit:focus-visible{outline:none;stroke:#fff;stroke-opacity:.85;stroke-width:2}
+.dz-ws-chart-hint{margin:0 0 8px;text-align:center}
   .dz-ws-series-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
   .dz-ws-series-toggle:focus-visible{outline:2px solid #65D5DB;outline-offset:2px}
   .dz-ws-history-table{width:100%;border-collapse:collapse;font-size:12px;color:#D9EDF0}
@@ -2826,7 +2849,7 @@
         </div>
         <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Historical assessments are shown in this same layout, recalculated from compatible saved readings. Converted columns are read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
         <p class="dz-screening-help">Strength coaching colors: green ≥90% of initial same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. The first full assessment establishes each measured exercise baseline; if unavailable, the first Workload reading does. These are provisional monitoring bands, not age norms or injury-risk thresholds. Use identical setup and test conditions.</p>
-        <p class="dz-screening-help">Hover over a test name or open its Scoring key for provisional coaching targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
+        <p class="dz-screening-help">Tap the i icon beside a test for setup instructions and provisional scoring targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
         <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
       </section>
@@ -2881,12 +2904,11 @@
           <label>Date<input type="date" id="dz-ws-date" disabled></label>
           <label>Assessment title<input type="text" id="dz-ws-title" maxlength="120" placeholder="e.g. Weekly strength check" disabled></label>
           <label>Force unit<select id="dz-ws-unit" disabled><option value="">Select unit</option><option>N</option><option>kgf</option><option>lbf</option></select></label>
-          <label>Grip unit<select id="dz-ws-grip-unit" disabled><option value="">Select unit</option><option>N</option><option>kgf</option><option>lbf</option></select></label>
         </div>
         <div id="dz-ws-inputs"></div>
         <div class="dz-screening-controls"><button type="button" class="cloud-button" id="dz-ws-save" disabled>Save strength screening</button></div>
         <p class="cloud-status" id="dz-ws-status" role="status" aria-live="polite"></p>
-        <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to hide or show that exercise. Compare only equivalent test positions and protocols.</p>
+        <div class="dz-ws-trends"><h2>Throwing-Arm Strength Over Time</h2><p>All exercises overlaid, using only the player’s throwing arm. Includes saved standalone tests and strength readings from Strength &amp; Mobility. Select a legend item to isolate it, then add more exercises by clicking their keys. Clear the selection to show all. Hover over a line or point for details. Compare only equivalent test positions and protocols.</p>
           <div class="dz-screening-controls"><label>Throwing arm<select id="dz-ws-hand"><option value="">Select arm</option><option value="R">Right</option><option value="L">Left</option></select></label><label>Chart units<select id="dz-ws-chart-unit"><option>N</option><option>kgf</option><option selected>lbf</option></select></label></div>
           <div id="dz-ws-score-history" class="dz-ws-score-history" aria-label="Strength score history"></div>
           <h3>Raw exercise strength</h3><div id="dz-ws-chart"></div><div id="dz-ws-history" class="dz-screening-scroll"></div>
