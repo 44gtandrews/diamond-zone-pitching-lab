@@ -239,10 +239,11 @@ function buildPlan(prompt,location='home',duration=30){
  if(!excludesBands&&(preferJBand||location==='home'||bandCare)){
   const text=manualText;
   const elevated=/elevated|90\s*\/\s*90|90\s*degree/.test(text);
-  if(elevated&&(preferJBand||/strength|strengthen|resist/.test(text))&&/internal rotation|\bir\b/.test(text))keys.push('jBandElevatedIR');
-  if(elevated&&(preferJBand||/strength|strengthen|resist/.test(text))&&/external rotation|\ber\b/.test(text))keys.push('jBandElevatedER');
+  if(elevated&&(preferJBand||/strength|strengthen|resist/.test(text))&&/internal rotation|\bir\b/.test(text)&&(!/\bhip\b|\bhips\b/.test(text)||/shoulder|rotator cuff/.test(text)||preferJBand))keys.push('jBandElevatedIR');
+  if(elevated&&(preferJBand||/strength|strengthen|resist/.test(text))&&/external rotation|\ber\b/.test(text)&&(!/\bhip\b|\bhips\b/.test(text)||/shoulder|rotator cuff/.test(text)||preferJBand))keys.push('jBandElevatedER');
   // Ordinary rotation prompts must request strengthening, not just mobility.
-  const rotationStrength=preferJBand||/strength|weak|strengthen|resist/.test(text);
+  const shoulderRotation=preferJBand||/shoulder|rotator cuff|throwing arm|\b(?:ir|er)\b/.test(text)||!/\bhip\b|\bhips\b|groin/.test(text);
+  const rotationStrength=shoulderRotation&&(preferJBand||/strength|weak|strengthen|resist/.test(text));
   if(!elevated&&rotationStrength&&/internal rotation|\bir\b/.test(text)&&!keys.includes('irStrength'))keys.push('irStrength');
   if(!elevated&&rotationStrength&&/external rotation|\ber\b/.test(text)&&!keys.includes('erStrength'))keys.push('erStrength');
   if(/reverse fl(?:y|ies)|rear delt|middle trap/.test(text)&&!keys.includes('trapT'))keys.push('trapT');
