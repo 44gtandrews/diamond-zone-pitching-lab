@@ -2224,6 +2224,18 @@
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) #dz-workload-strength{display:none!important}
 #dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#tab-workout-builder-btn,#panel-workout-builder){display:none!important}
 .dz-wb{max-width:900px}
+.dz-wb-suggestions{padding:14px 0;border-bottom:1px solid #41616C}
+.dz-wb-suggest-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dz-wb-suggest-head h3{font-size:18px;color:#ECF7F8;margin:0 0 4px}
+.dz-wb-suggest-head button{flex:none;font-size:12px}
+.dz-wb-suggest-group{color:#B4CDD2;font-size:11px;text-transform:uppercase;letter-spacing:.07em;margin:14px 0 4px}
+.dz-wb-suggest-row{display:flex;align-items:center;gap:12px;padding:9px 0 9px 10px;margin:5px 0;border-left:4px solid #D99A32;border-bottom:1px solid #29424D}
+.dz-wb-suggest-row[data-priority="0"]{border-left-color:#F16A70}
+.dz-wb-suggest-row strong{display:block;color:#ECF7F8;font-size:13px}
+.dz-wb-suggest-row p{margin:3px 0;color:#E9B45E;font-size:12px;line-height:1.45}
+.dz-wb-suggest-row[data-priority="0"] p{color:#FF9094}
+.dz-wb-suggest-row button{margin-left:auto;flex:none;min-width:48px;font-size:12px}
+.dz-wb-suggest-row button[aria-pressed="true"]{border-color:#65D5DB;background:#193843;color:#A8F0F2}
 .dz-wb-form{display:grid;gap:12px;margin:18px 0}
 .dz-wb-form label,.dz-wb-form legend{color:#D7E9ED;font-weight:700;font-size:13px}
 .dz-wb-form textarea,.dz-wb-form select{box-sizing:border-box;width:100%;padding:12px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:5px;font:16px Inter,sans-serif}
@@ -2888,8 +2900,13 @@
     <div class="panel" id="panel-workout-builder">
       <section id="dz-workout-builder" class="dz-pitch-counts-shell dz-wb" hidden aria-label="Private workout builder">
         <div class="dz-screening-head"><div><h2>Workout Builder</h2><p id="dz-wb-player"></p><p>Build a coach-reviewed workout from development goals and known PT diagnoses.</p></div><span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span></div>
+        <section class="dz-wb-suggestions" aria-label="Suggested prompt inputs">
+          <div class="dz-wb-suggest-head"><div><h3>Suggested Prompt Inputs</h3><p class="dz-screening-help">Based on saved movement and strength tests. Select findings to add to your prompt.</p></div><button class="cloud-button secondary" type="button" id="dz-wb-add-all" disabled>Add all</button></div>
+          <p id="dz-wb-suggest-status" class="dz-screening-help" role="status" aria-live="polite">Open this tab to load screening findings.</p>
+          <div id="dz-wb-suggest-list"></div>
+        </section>
         <form id="dz-wb-form" class="dz-wb-form">
-          <label for="dz-wb-prompt">Diagnosis, physical limitations and development goals</label>
+          <div class="dz-wb-suggest-head"><label for="dz-wb-prompt">Diagnosis, physical limitations and development goals</label><button type="button" class="cloud-button secondary" id="dz-wb-clear">Clear prompt</button></div>
           <textarea id="dz-wb-prompt" rows="4" maxlength="2000" required></textarea>
           <fieldset><legend>Where will the athlete perform this workout?</legend>
             <label class="dz-wb-choice"><input type="radio" name="dz-wb-location" value="gym"><span><strong>Gym workout</strong><small>Machines, cables, weights and benches.</small></span></label>
@@ -3929,6 +3946,7 @@ document.querySelectorAll('.tabbtn').forEach(btn=>{
     if(btn.dataset.tab==='at-home')window.DZ_AT_HOME_OPEN?.(currentPlayerId);
     if(btn.dataset.tab==='pitch-counts'){window.DZ_PITCH_COUNTS_OPEN?.(currentPlayerId);window.DZ_WORKLOAD_STRENGTH_OPEN?.(currentPlayerId);}
     if(btn.dataset.tab==='strength')window.DZ_SCREENING_OPEN?.(currentPlayerId);
+    if(btn.dataset.tab==='workout-builder')window.DZ_WORKOUT_BUILDER_OPEN?.(currentPlayerId);
   });
 });
 
