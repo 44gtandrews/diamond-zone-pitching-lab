@@ -1,4 +1,4 @@
-/* Local, role-gated coaching tool. No network, persistence, credentials or patient data export. */
+/* Role-gated coaching tool. Reads existing private screenings; no external AI, new writes or patient data export. */
 (function(){
 'use strict';
 const allowedRole=role=>role==='admin'||role==='pitching_coach';
@@ -38,11 +38,161 @@ const LIB={
  exercise('Supine heel taps','Ribs down, arms relaxed; alternate feet.','2 × 8/side',3),
  exercise('Dead bug — legs only','Keep trunk still, move one leg at a time.','2 × 8/side',3)]}
 };
+
+// Each named screening metric maps to a specific exercise category and prompt.
+// All choices are provisional, low-load coaching options subject to PT restrictions.
+const TARGETS={
+ shoulderIR:['Shoulder internal rotation mobility', 'Improve shoulder internal rotation mobility',[
+ exercise('Supported shoulder IR active motion','Support upper arm; gently rotate inward in approved range. Do not force end range.','2 × 8',3),
+ exercise('Gentle cross-body reach','Keep scapula controlled; reach across chest only within approved comfortable range.','2 × 8',3)]],
+ shoulderER:['Shoulder external rotation mobility','Improve shoulder external rotation mobility',[
+ exercise('Supported shoulder ER active motion','Support elbow; rotate outward in approved range, without forcing extra ER.','2 × 8',3),
+ exercise('Elbow-at-side ER active-assisted motion','Use opposite hand to assist lightly; stop before compensation.','2 × 8',3)]],
+ shoulderFlex:['Overhead shoulder mobility','Improve overhead shoulder mobility',[
+ exercise('Supine shoulder flexion reach','Ribs down; raise arms only through approved range.','2 × 8',3),
+ exercise('Serratus wall slide','Controlled upward reach without shrugging or rib flare.','2 × 8',3)]],
+ elbowExt:['Elbow extension mobility','Improve elbow extension mobility',[
+ exercise('Supported elbow flexion and extension','Actively straighten elbow comfortably; do not force terminal extension.','2 × 10',3)]],
+ pronation:['Forearm pronation mobility','Improve forearm pronation mobility',[
+ exercise('Supported active forearm pronation','Elbow tucked at 90 degrees; turn palm down without shoulder rotation.','2 × 10',3)]],
+ supination:['Forearm supination mobility','Improve forearm supination mobility',[
+ exercise('Supported active forearm supination','Elbow tucked at 90 degrees; turn palm up without shoulder rotation.','2 × 10',3)]],
+ trunkRotation:['Thoracic rotation mobility','Improve thoracic rotation mobility',[
+ exercise('Seated thoracic rotation','Arms across chest, pelvis still; rotate through comfortable range.','2 × 8/side',3),
+ exercise('Side-lying open book','Keep knees stacked and arm supported as needed; do not force shoulder motion.','2 × 6/side',3)]],
+ trunkExtension:['Thoracic extension mobility','Improve thoracic extension mobility',[
+ exercise('Seated thoracic extension','Extend upper back without arching lumbar spine.','2 × 8',3),
+ exercise('Quadruped thoracic flexion-extension','Move through upper back; use seated version if shoulder loading is restricted.','2 × 8',3)]],
+ trunkLateral:['Thoracic lateral flexion mobility','Improve thoracic lateral flexion mobility',[
+ exercise('Seated thoracic side bend','Keep both hips down; bend gently without rotation.','2 × 8/side',3)]],
+ wallAngel:['Wall angel / scapular control','Improve wall angel and scapular control',[
+ exercise('Serratus wall slide','Ribs down; slide only within comfortable range.','2 × 8',3),
+ exercise('Supine serratus reach','Reach shoulder blade forward with no shrug or painful loading.','2 × 10',3)]],
+ hipIR:['Hip internal rotation mobility','Improve hip internal rotation mobility',[
+ exercise('Seated active hip IR','Keep thigh still and rotate shin outward; do not force range.','2 × 8/side',3),
+ exercise('90/90 hip switches','Slow controlled rotation without forcing the trailing hip.','2 × 8',3)]],
+ hipER:['Hip external rotation mobility','Improve hip external rotation mobility',[
+ exercise('Seated active hip ER','Keep pelvis and thigh still; rotate shin inward comfortably.','2 × 8/side',3),
+ exercise('90/90 front-leg hip hinge','Hinge gently over front shin with neutral trunk; do not force depth.','2 × 6/side',3)]],
+ hipExtension:['Hip extension mobility','Improve hip extension mobility',[
+ exercise('Half-kneeling hip flexor mobilization','Posterior pelvic tilt and gentle forward shift; no lumbar arching.','2 × 20 sec/side',3),
+ exercise('Glute bridge','Extend hips with ribs down and pelvis controlled.','2 × 10',3)]],
+ hipFlexion:['Hip flexion mobility','Improve hip flexion mobility',[
+ exercise('Supine active knee-to-chest','Bring knee toward chest without pelvis rolling; no forced end range.','2 × 8/side',3),
+ exercise('Supine marching','Keep pelvis still while lifting one knee at a time.','2 × 8/side',3)]],
+ sideLunge:['Lateral lunge control','Improve lateral lunge control',[
+ exercise('Assisted lateral weight shift','Shift hips back over loaded leg; keep heel down.','2 × 8/side',3),
+ exercise('Bodyweight lateral lunge','Small controlled depth and knee tracking over foot.','2 × 6/side',4)]],
+ irStrength:['Shoulder internal rotation strength','Improve shoulder internal rotation strength',[
+ exercise('Cable internal rotation','Elbow tucked; light resistance and stable torso.','2 × 12',4,'Banded internal rotation','Elbow tucked; light band, no torso rotation.'),
+ exercise('Internal rotation isometric','Press inward gently against fixed resistance, elbow supported.','2 × 20 sec',3)]],
+ erStrength:['Shoulder external rotation strength','Improve shoulder external rotation strength',[
+ exercise('Cable external rotation','Elbow tucked; slow light resistance in approved range.','2 × 12',4,'Banded external rotation','Elbow tucked; slow light resistance in approved range.'),
+ exercise('Side-lying external rotation','Very light dumbbell, towel at elbow, controlled motion.','2 × 10',3)]],
+ scaption:['Scaption strength','Improve scaption strength',[
+ exercise('Thumb-up scaption raise','Very light dumbbells; raise only to approved angle without shrugging.','2 × 8',3)]],
+ lateral:['Lateral raise strength','Improve lateral raise strength',[
+ exercise('Light dumbbell lateral raise','Raise in approved range; keep trunk stable, avoid shrugging.','2 × 8',3),
+ exercise('Shoulder abduction isometric','Elbow slightly away from body; press outward gently into wall.','2 × 20 sec',3)]],
+ trapT:['Middle trapezius strength','Improve middle trapezius strength',[
+ exercise('Prone T raise','Thumb up, light or no weight; no trunk rotation.','2 × 8',3),
+ exercise('Chest-supported row','Light resistance and controlled scapular motion.','2 × 10',4,'Standing band row','Light band and controlled scapular motion.')] ],
+ trapY:['Lower trapezius strength','Improve lower trapezius strength',[
+ exercise('Prone Y raise','Thumb up, light or no weight; avoid lumbar arch and shrug.','2 × 8',3),
+ exercise('Wall Y lift-off','Lift hands slightly off wall within approved range.','2 × 8',3)]],
+ gripStrength:['Grip strength','Improve grip strength',[
+ exercise('Light dumbbell farmer carry','Neutral wrist and tall posture; only comfortable approved load.','2 × 20 sec',3),
+ exercise('Soft ball squeeze','Gentle squeeze and full relaxation.','2 × 10',2)]],
+ erBalance:['ER/IR strength ratio','Address low external-to-internal rotation strength ratio',[
+ exercise('Cable external rotation','Verify IR and ER test setup first; train with light approved resistance.','2 × 12',4,'Banded external rotation','Verify IR and ER test setup first; use light approved band resistance.'),
+ exercise('External rotation isometric','Elbow supported at side; gentle outward press.','2 × 20 sec',3)]]
+};
+for(const [key,[title,,exercises]] of Object.entries(TARGETS))LIB[key]={title,exercises};
+const MOBILITY_KEYS={
+ '90/90 shoulder IR':'shoulderIR','90/90 shoulder ER':'shoulderER','Overhead flexion':'shoulderFlex',
+ 'Elbow extension deficit':'elbowExt','Forearm pronation':'pronation','Forearm supination':'supination',
+ 'Seated trunk rotation':'trunkRotation','Seated thoracic extension (single score)':'trunkExtension',
+ 'Seated lateral flexion':'trunkLateral','Wall angels (5 reps)':'wallAngel','Seated hip IR':'hipIR',
+ 'Seated hip ER':'hipER','Prone hip extension':'hipExtension','Supine hip flexion':'hipFlexion','Side lunge (3 reps/side)':'sideLunge'
+};
+const FORCE_KEYS={ir:'irStrength',er:'erStrength',scaption:'scaption',lateral:'lateral',t:'trapT',y:'trapY',grip:'gripStrength'};
+const low=g=>g===0||g===1;
+const num=n=>Number(n.toFixed(1)).toString();
+function suggestionsFrom(mobility,workload,hand,grading,strength,today='9999-12-31'){
+ if(!grading||!strength)return [];
+ const m=mobility.filter(d=>d.date<=today&&grading.validRecord(d,grading.documentId(d.date,d.templateId)));
+ const w=workload.filter(d=>d.date<=today&&strength.validRecord(d,d.date));
+ const findings=[];
+ const add=(key,area,score,detail,date,side='')=>{
+  const [title,phrase]=TARGETS[key];const suffix=side?' ('+side+')':'';
+  findings.push({key:key+':'+side,area,score,title:title+suffix,prompt:phrase+suffix,detail,date});
+ };
+ // Most recent nonblank result per named current-template slot; a newer pain score supersedes an older grade.
+ const history=grading.unifiedHistory(m,hand,w).slice().sort((a,b)=>b.date.localeCompare(a.date)||Number(!!a.projectedFrom)-Number(!!b.projectedFrom));
+ const seen=new Set();
+ for(const d of history){
+  const values=grading.decodeMeasurements(d.measurements,grading.NEW_ID)||[];
+  for(const test of grading.NEW_GROUPS.flatMap(g=>g.tests)){
+   const key=MOBILITY_KEYS[test.name];if(!key)continue;
+   for(let i=0;i<test.count;i++){
+    const side=test.dominant?(d.throwingHand==='L'?'left throwing arm':d.throwingHand==='R'?'right throwing arm':''):test.count===2?(i?'right':'left'):'';
+    if(test.dominant&&(!side||(hand&&grading.normalizeHand(d.throwingHand)!==grading.normalizeHand(hand))))continue;
+    const id=key+':'+side,score=d.scores[test.start+i];
+    if(seen.has(id)||score===null||score===undefined)continue;
+    seen.add(id);if(!low(score))continue;
+    const value=values[test.start+i],rubric=grading.measurementRubric(test.name,grading.NEW_ID);
+    const other=test.count===2?d.scores[test.start+1-i]:null;
+    const compare=test.count===2&&other===2?' · opposite side passed':'';
+    add(key,'Mobility',score,(Number.isFinite(value)?num(value)+(rubric?.unit||'')+' · ':'')+score+'/2'+compare,d.date,side);
+   }
+  }
+ }
+ hand=grading.normalizeHand(hand);
+ if(hand){
+  for(const s of strength.dominantSeries(w,m,hand,'lbf')){
+   const key=FORCE_KEYS[s.key];if(!key)continue;
+   const daily=new Map();for(const p of s.points)if(Number.isFinite(p.value))daily.set(p.date,p);
+   const points=[...daily.values()],latest=points.at(-1);if(!latest)continue;
+   const reference=grading.initialReference(latest.date,hand,m,w,[s.key])[0];
+   const g=grading.forceGrade(latest.value,reference);
+   if(low(g.score)){add(key,'Strength',g.score,num(latest.value)+' lbs · '+g.detail,latest.date);continue;}
+   const last=points.slice(-3);
+   if(last.length===3&&last[0].value>0&&last[0].value>last[1].value&&last[1].value>last[2].value&&last[2].value<=.9*last[0].value){
+    add(key,'Strength',1,num(latest.value)+' lbs · '+num(100*(1-last[2].value/last[0].value))+'% decline across 3 tests',latest.date);
+   }
+  }
+  // Ratio must use IR and ER from the same saved record, not different test dates.
+  const records=[...m.filter(d=>grading.isStandard(d.templateId)),...w].sort((a,b)=>a.date.localeCompare(b.date));
+  const pair=records.filter(d=>{const ir=grading.forceFor(d,'ir',hand),er=grading.forceFor(d,'er',hand);return Number.isFinite(ir)&&ir>0&&Number.isFinite(er);}).at(-1);
+  if(pair){
+   const g=grading.balanceGrade(grading.forceFor(pair,'ir',hand),grading.forceFor(pair,'er',hand));
+   if(low(g.score))add('erBalance','Strength',g.score,g.detail,pair.date);
+  }
+ }
+ return findings.sort((a,b)=>a.score-b.score||a.area.localeCompare(b.area)||a.title.localeCompare(b.title));
+}
+function addPrompts(value,items){
+ const lines=String(value||'').split('\n').map(s=>s.trim()).filter(Boolean);
+ for(const item of items)if(!lines.includes(item.prompt)&&[...lines,item.prompt].join('\n').length<=2000)lines.push(item.prompt);
+ return lines.join('\n');
+}
+function removePrompt(value,item){return String(value||'').split('\n').filter(s=>s.trim()!==item.prompt).join('\n');}
+function promptSelected(value,item){return String(value||'').split('\n').some(s=>s.trim()===item.prompt);}
+
 function buildPlan(prompt,location='home',duration=30){
  const input=String(prompt??'').trim().slice(0,2000).toLowerCase();
  if(!['home','gym'].includes(location)||![15,30,45].includes(Number(duration)))throw Error('Choose a valid workout setting and duration.');
- const target=Number(duration),keys=[];
- const matches=re=>re.test(input);
+ const target=Number(duration),keys=[],sideMap={};
+ // Recognize exact suggested lines, including the affected side. Manual observations remain editable.
+ const manual=[];
+ for(const line of input.split('\n')){
+  const match=Object.entries(TARGETS).find(([,v])=>line.trim()===v[1].toLowerCase()||line.trim().startsWith(v[1].toLowerCase()+' ('));
+  if(!match){manual.push(line);continue;}
+  const [key,v]=match;if(!keys.includes(key))keys.push(key);
+  const side=line.trim().slice(v[1].length).match(/^\s*\((left|right)(?: throwing arm)?\)$/)?.[1];
+  if(side){sideMap[key]||=new Set();sideMap[key].add(side);}
+ }
+ const matches=re=>re.test(manual.join('\n'));
  const biceps=matches(/\bbicep[s]?\b|bicipital|long head|lhbt/);
  if(biceps)keys.push('biceps');
  else if(matches(/shoulder|rotator|scapul|scaption|trapezius|prone [ty]\b|serratus|external rotation|internal rotation/))keys.push('shoulder');
@@ -57,36 +207,79 @@ function buildPlan(prompt,location='home',duration=30){
  if(!keys.length)return {location,target,groups:[],estimated:0,unmatched:true};
  // Keep all matching goals represented where time allows, prioritizing diagnosis and strength.
  // Duration is a rough session budget including rests, not a timed prescription.
+ // Keep manually specified biceps diagnosis ahead of screening-driven goals.
+ if(keys.includes('biceps'))keys.splice(0,0,keys.splice(keys.indexOf('biceps'),1)[0]);
  let budget=target-(target===15?2:4), used=0;
- const chosen=Object.fromEntries(keys.map(k=>[k,[]]));
+ const chosen=Object.fromEntries(keys.map(k=>[k,[]]));const usedNames=new Set();
  const adapt=e=>({name:location==='home'?(e.homeName||e.name):e.name,cue:location==='home'?(e.homeCue||e.cue):e.cue,dose:location==='home'?(e.homeDose||e.dose):e.dose,minutes:e.minutes});
  for(let i=0;i<4;i++){
   for(const k of keys){
    const e=LIB[k].exercises[i];if(!e||used+e.minutes>budget)continue;
-   chosen[k].push(adapt(e));used+=e.minutes;
+   const item=adapt(e);
+   // Shared drills may cover multiple selected findings; don't prescribe duplicate sets.
+   if(usedNames.has(item.name))continue;
+   if(sideMap[k]?.size===1)item.cue+=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';
+   chosen[k].push(item);usedNames.add(item.name);used+=e.minutes;
   }
  }
  // For power, place jumps before fatiguing lower-body strength; keep local symptom-management first.
- const order=['biceps','shoulder','forearm','hip','spine','power','legs','grip','core'];
+ const order=['biceps',...Object.keys(TARGETS),'shoulder','forearm','hip','spine','power','legs','grip','core'];
  const groups=order.filter(k=>chosen[k]?.length).map(k=>({key:k,title:LIB[k].title,exercises:chosen[k]}));
  return {location,target,groups,estimated:used+(target===15?2:4),unmatched:false,omitted:keys.filter(k=>!chosen[k].length)};
 }
 function formatPlan(p){
  return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
-const api={allowedRole,buildPlan,formatPlan};
+const api={allowedRole,buildPlan,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
 if(!root||!tab)return;
 const form=$('dz-wb-form'),prompt=$('dz-wb-prompt'),duration=$('dz-wb-duration'),out=$('dz-wb-output'),copy=$('dz-wb-copy'),status=$('dz-wb-status');
-let playerId=null,plan=null;
+let playerId=null,plan=null,playerHand='',findings=[],generation=0;
+const suggestStatus=$('dz-wb-suggest-status'),suggestList=$('dz-wb-suggest-list'),addAll=$('dz-wb-add-all');
 const permitted=()=>window.DZ_AUTHORIZED===true&&allowedRole(window.DZ_ROLE);
 const active=()=>permitted()&&!!playerId;
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;}
 function clearOutput(){plan=null;out.replaceChildren();copy.hidden=true;status.textContent='';}
-function reset(){playerId=null;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
-function onPlayer(p){reset();if(!permitted()||!p?.id||p.inactive===true)return;playerId=p.id;$('dz-wb-player').textContent=p.name||'Player';root.hidden=false;tab.style.display='';}
+function reset(){generation++;playerId=null;playerHand='';findings=[];suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
+function onPlayer(p){reset();if(!permitted()||!p?.id||p.inactive===true)return;playerId=p.id;playerHand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||'';$('dz-wb-player').textContent=p.name||'Player';root.hidden=false;tab.style.display='';}
+function paintFindings(){
+ suggestList.replaceChildren();addAll.disabled=!findings.some(f=>!promptSelected(prompt.value,f));
+ for(const area of ['Strength','Mobility']){
+  const items=findings.filter(f=>f.area===area);if(!items.length)continue;
+  suggestList.append(node('h4','dz-wb-suggest-group',area+' findings'));
+  for(const f of items){
+   const row=node('div','dz-wb-suggest-row');row.dataset.priority=String(f.score);
+   const details=node('div');details.append(node('strong','',f.title),node('p','',f.detail+' · '+f.date));
+   const selected=promptSelected(prompt.value,f);
+   const button=node('button','cloud-button secondary',selected?'Added ✓':'+ Add');button.type='button';
+   button.setAttribute('aria-label',(selected?'Remove ':'Add ')+f.title);button.setAttribute('aria-pressed',String(selected));
+   button.addEventListener('click',()=>{if(!active())return;prompt.value=selected?removePrompt(prompt.value,f):addPrompts(prompt.value,[f]);clearOutput();paintFindings();});
+   row.append(details,button);suggestList.append(row);
+  }
+ }
+}
+async function open(id){
+ if(!active()||id!==playerId||!window.DZ_SESSIONS_DB)return;
+ const token=++generation;findings=[];paintFindings();suggestStatus.textContent='Loading latest saved screening findings…';
+ const current=()=>active()&&id===playerId&&token===generation;
+ try{
+  const grading=window.DZ_MOVEMENT_SCREENING,strength=window.DZ_WORKLOAD_STRENGTH;
+  if(!grading||!strength)throw Error('Screening tools unavailable');
+  const ref=window.DZ_SESSIONS_DB.collection('players').doc(id);
+  const [ms,ws]=await Promise.all([ref.collection('movementScreens').get({source:'server'}),ref.collection('strengthScreens').get({source:'server'})]);
+  if(!current())return;
+  const m=[],w=[];ms.forEach(doc=>{const d=doc.data();if(!grading.validRecord(d,doc.id))throw Error('Invalid movement screen');m.push(d);});ws.forEach(doc=>{const d=doc.data();if(!strength.validRecord(d,doc.id))throw Error('Invalid strength screen');w.push(d);});
+  const date=new Date(),today=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  findings=suggestionsFrom(m,w,playerHand,grading,strength,today);
+  suggestStatus.textContent=(findings.length?findings.length+' findings · Red = priority review; yellow = limited or declining. Dates show the latest measured result for each metric.':'No below-target findings in the available saved tests. Untested and pain-marked metrics are not graded.')+(!playerHand?' Set pitching handedness to enable throwing-arm strength suggestions.':'');
+  paintFindings();
+ }catch{if(current()){findings=[];paintFindings();suggestStatus.textContent='Unable to load saved screenings. Reopen Workout Builder to retry, or enter a prompt manually.';}}
+}
+addAll.addEventListener('click',()=>{if(!active())return;prompt.value=addPrompts(prompt.value,findings);clearOutput();paintFindings();});
+$('dz-wb-clear').addEventListener('click',()=>{if(!active())return;prompt.value='';clearOutput();paintFindings();});
+prompt.addEventListener('input',()=>{if(active())paintFindings();});
 function render(p){
  const section=node('section','dz-wb-plan');
  section.append(node('h3','','Recommended workout'),node('p','dz-screening-help',(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target · ~'+p.estimated+' min exercise budget including warm-up and rests'));
@@ -118,5 +311,6 @@ copy.addEventListener('click',async()=>{
 });
 window.DZ_WORKOUT_BUILDER_RESET=reset;
 window.DZ_WORKOUT_BUILDER_ON_PLAYER=onPlayer;
+window.DZ_WORKOUT_BUILDER_OPEN=open;
 reset();
 })();
