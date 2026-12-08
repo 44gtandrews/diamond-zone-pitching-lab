@@ -58,7 +58,7 @@ for(const name of [...m.STANDARD_GROUPS.flatMap(g=>g.tests.map(t=>t.name)),...m.
 assert.equal(m.guideFor('Example 1'),null);
 assert.equal(m.guideFor('__proto__'),null);
 assert.ok(script.includes("th.title=guide"));
-assert.ok(script.includes("node('details','dz-screening-key')"));
+assert.ok(script.includes("node('details','dz-screening-key dz-screening-info')"));
 assert.ok(script.includes("revealColumn(date);return;"));
 assert.ok(script.includes("revealColumn(date);"));
 assert.ok(html.indexOf('id="dz-screening-status"')<html.indexOf('id="dz-screening-matrix"'));
