@@ -48,7 +48,8 @@ assert.equal(m.validRecord({...titled,title:'x'.repeat(121)},'2026-11-24'),false
 assert.ok(script.includes("titleInput.value=col.title||''"));
 assert.ok(script.includes("titleInput.addEventListener('input'"));
 assert.ok(script.includes('col.title=titleInput.value;col.dirty=true'));
-assert.ok(script.includes('tx.set(target,{date:col.date,title,'));
+assert.ok(script.includes('tx.set(target,payload)'));
+assert.ok(script.includes('const payload=screeningPayload(col,email,'));
 assert.equal(m.STANDARD_COUNT,35);
 assert.deepEqual(m.STANDARD_GROUPS.map(g=>2*g.count),[16,12,14,20,4,4]);
 assert.deepEqual(m.STANDARD_GROUPS.flatMap(g=>g.tests.map(t=>t.name)),['90/90 shoulder IR','90/90 shoulder ER','Horizontal adduction','Overhead flexion','Elbow extension deficit','Forearm pronation','Forearm supination','Seated trunk rotation','Seated thoracic extension (single score)','Seated lateral flexion','Wall angels (5 reps)','Seated hip IR','Seated hip ER','Prone hip extension','Supine hip flexion','Side lunge (3 reps/side)','Knee-to-wall dorsiflexion','Single-leg squat (3 reps/side)']);
@@ -123,7 +124,7 @@ assert.equal(m.validStrength([-1,...Array(9).fill(null)],'N'),false);
 assert.equal(m.validStrength([Infinity,...Array(9).fill(null)],'N'),false);
 assert.ok(!html.includes('id="dz-screening-template"'));
 assert.ok(cloud.includes('preScreen:item.data.preScreen'));
-assert.ok(script.includes('state.columns=unifiedHistory(history,state.hand,state.workload)'));
+assert.ok(script.includes('state.columns=screeningLibrary(history,state.hand,state.workload,admin())'));
 assert.ok(script.includes('col.projectedFrom||col.saving'));
 assert.ok(script.includes('control.disabled=true'));
 assert.ok(cloud.includes("title:item.data.title||''"));

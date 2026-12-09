@@ -771,7 +771,7 @@ addButton.addEventListener('click',()=>{
  const draft=newAssessment(date);state.columns.push(draft);state.selected=historyKey(draft);state.compare=false;search.value='';render();message('Added '+date+'. Enter a title and scores, then save the assessment.');revealColumn(date);
 });
 search.addEventListener('input',()=>{if(permitted())paintLibrary();});
-compare.addEventListener('change',()=>{if(!permitted()||!state.loaded||state.columns.some(c=>c.saving))return;state.compare=compare.checked;render();});
+compare.addEventListener('change',()=>{if(!permitted()||!state.loaded||state.columns.some(c=>c.saving))return;state.compare=compare.checked;render();if(state.compare)message('Comparing saved records only. Unsaved changes are retained in the individual assessment editor.');});
 bottomSave.addEventListener('click',()=>{const col=selectedColumn();if(col)void saveColumn(col);});
 window.DZ_SCREENING_RESET=reset;
 window.DZ_SCREENING_ON_PLAYER=onPlayer;
