@@ -2224,7 +2224,7 @@
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) #dz-workload-strength{display:none!important}
   #dz-ws-family-controls[hidden],#dz-ws-staff-controls[hidden],#dz-ws-save-row[hidden]{display:none!important}
 #dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) :is(#tab-workout-builder-btn,#panel-workout-builder),body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#dz-wb-editor,#dz-wb-withdraw){display:none!important}
-.dz-wb-saved-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#D9EDF0;font-size:14px;line-height:1.65;margin:8px 0}
+.dz-wb-saved-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#B4CDD2;font-size:12px;line-height:1.6;margin:8px 0}
 .dz-wb-saved-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .dz-wb-actions{display:flex;gap:8px;flex-wrap:wrap}
 .dz-wb{max-width:900px}
@@ -2253,10 +2253,13 @@
 .dz-wb-plan{border-top:1px solid #41616C;padding-top:14px;margin:12px 0}
 .dz-wb-plan h3{color:#ECF7F8;margin:0 0 5px;font-size:19px}
 .dz-wb-plan h4{color:#8CD7DD;font-size:13px;margin:18px 0 5px}
-.dz-wb-exercise{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #29424D;color:#D9EDF0}
-.dz-wb-exercise p{font-size:12px;line-height:1.45;color:#B4CDD2;margin:4px 0 0}
-.dz-wb-exercise .dz-wb-dose{white-space:nowrap;font-size:12px;font-weight:700;color:#8CD7DD}
-@media(max-width:560px){.dz-wb-form fieldset{grid-template-columns:1fr}.dz-wb-exercise{gap:6px}.dz-wb-exercise .dz-wb-dose{white-space:normal;text-align:right;max-width:100px}}
+.dz-wb-plan .dz-wb-group-title{font-size:13px;letter-spacing:.04em;font-weight:800;margin:24px 0 8px;color:#8CD7DD}
+.dz-wb-exercise{display:block;padding:14px 2px 13px;border-bottom:1px solid #36535D;color:#F3FAFB;min-width:0}
+.dz-wb-exercise-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;column-gap:16px;row-gap:5px}
+.dz-wb-exercise-name{font-size:18px;font-weight:800;line-height:1.35;color:#F4FCFD;overflow-wrap:anywhere;flex:1 1 180px}
+.dz-wb-exercise .dz-wb-dose{font-size:15px;line-height:1.4;font-weight:800;color:#8CD7DD;flex:0 1 auto;overflow-wrap:anywhere}
+.dz-wb-exercise .dz-wb-exercise-cue{font-size:12px;font-weight:400;line-height:1.55;color:#B4CDD2;margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:560px){.dz-wb-form fieldset{grid-template-columns:1fr}.dz-wb-exercise{padding:12px 0}.dz-wb-exercise-name{font-size:17px;flex-basis:160px}.dz-wb-exercise .dz-wb-dose{font-size:14px;max-width:100%}}
   .dz-ws{margin-top:22px}
   .dz-ws-row{display:grid;grid-template-columns:minmax(120px,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:9px 5px;border-bottom:1px solid #29424D;color:#D9EDF0}
   .dz-ws-head{font-weight:800;color:#8CD7DD;background:#183943}

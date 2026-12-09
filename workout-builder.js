@@ -610,7 +610,30 @@ function validSavedWorkout(d){
   &&typeof d.savedBy==='string'&&d.savedBy.length>0&&d.savedBy.length<=128
   &&typeof d.savedAt?.toDate==='function'&&Number.isFinite(d.savedAt.toDate().getTime());
 }
-const api={allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+// Interpret existing published workout text without changing saved records or rules.
+// Each generated exercise has a name/dose line and a cue line. Keep any
+// unfamiliar legacy content intact as plain text rather than dropping instructions.
+function savedWorkoutSections(body){
+ const sections=[];
+ const groupTitles=new Set(Object.values(LIB).map(g=>g.title));
+ for(const part of String(body??'').split('\n\n')){
+  if(!part.trim())continue;
+  const lines=part.split('\n');
+  if(groupTitles.has(lines[0])&&lines.length>=3&&(lines.length-1)%2===0){
+   const exercises=[];
+   for(let i=1;i<lines.length;i+=2){
+    const separator=lines[i].lastIndexOf(' — ');
+    const name=lines[i].slice(0,separator),dose=lines[i].slice(separator+3),cue=lines[i+1];
+    if(separator<=0||!name.trim()||!dose.trim()||!cue?.trim()){exercises.length=0;break;}
+    exercises.push({name,dose,cue});
+   }
+   if(exercises.length){sections.push({title:lines[0],exercises});continue;}
+  }
+  sections.push({text:part});
+ }
+ return sections;
+}
+const api={allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,savedWorkoutSections,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_SAVED_WORKOUT={validSavedWorkout};
@@ -630,6 +653,12 @@ function clearOutput(){plan=null;out.replaceChildren();copy.hidden=true;status.t
 function reset(){generation++;workoutVariation=0;lastWorkoutKey='';playerId=null;playerHand='';findings=[];saved=null;savedLoaded=false;saving=false;editor.hidden=true;savedOutput.replaceChildren();savedStatus.textContent='Open this tab to load the assigned workout.';suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
 function onPlayer(p){reset();if(!p?.id||p.inactive===true||!viewable(p.id))return;playerId=p.id;editor.hidden=!active();if(active())playerHand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||'';$('dz-wb-player').textContent=p.name||'Player';$('dz-wb-heading').textContent=active()?'Workout Builder':'My Workout';$('dz-wb-description').textContent=active()?'Generate and review a workout, then save it to the athlete’s profile.':'Your current coach-assigned workout.';$('dz-wb-access').textContent=active()?'COACH EDITING':'VIEW ONLY';tab.textContent=active()?'Workout Builder':'Workout';root.hidden=false;tab.style.display='';}
 function savedRef(id){return window.DZ_SESSIONS_DB.collection('players').doc(id).collection('savedWorkouts').doc('current');}
+function exerciseRow(e){
+ const row=node('div','dz-wb-exercise'),heading=node('div','dz-wb-exercise-heading');
+ heading.append(node('strong','dz-wb-exercise-name',e.name),node('span','dz-wb-dose',e.dose));
+ row.append(heading,node('p','dz-wb-exercise-cue',e.cue));
+ return row;
+}
 function paintSaved(){
  savedOutput.replaceChildren();updateActions();
  if(!savedLoaded)return;
@@ -638,11 +667,11 @@ function paintSaved(){
  savedStatus.textContent='Last saved '+d.savedAt.toDate().toLocaleString();
  const section=node('section','dz-wb-plan');
  section.append(node('h3','',d.location==='gym'?'Gym workout':'At-home workout'),node('p','dz-screening-help',d.target+' min target · ~'+d.estimated+' min estimated'));
- for(const part of d.body.split('\n\n')){
-  if(!part.trim())continue;
-  const lines=part.split('\n');
-  if(lines.length>1){section.append(node('h4','',lines.shift()));section.append(node('p','dz-wb-saved-text',lines.join('\n')));}
-  else section.append(node('p','dz-wb-saved-text',part));
+ for(const part of savedWorkoutSections(d.body)){
+  if(part.exercises){
+   section.append(node('h4','dz-wb-group-title',part.title));
+   for(const e of part.exercises)section.append(exerciseRow(e));
+  }else section.append(node('p','dz-wb-saved-text',part.text));
  }
  savedOutput.append(section);
 }
@@ -727,8 +756,8 @@ function render(p){
  section.append(node('h3','','Recommended workout'),node('p','dz-screening-help',(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target · ~'+p.estimated+' min exercise budget including warm-up and rests'));
  section.append(node('h4','','Warm-up'),node('p','dz-screening-help',(p.target===15?2:4)+' min easy movement, as appropriate.'));
  for(const [i,g] of p.groups.entries()){
-  section.append(node('h4','',String(i+1).padStart(2,'0')+' — '+g.title));
-  for(const e of g.exercises){const row=node('div','dz-wb-exercise'),details=node('div');details.append(node('strong','',e.name),node('p','',e.cue));row.append(details,node('span','dz-wb-dose',e.dose));section.append(row);}
+  section.append(node('h4','dz-wb-group-title',String(i+1).padStart(2,'0')+' — '+g.title));
+  for(const e of g.exercises)section.append(exerciseRow(e));
  }
  if(p.movementAdjustments?.length){
   section.append(node('h4','','Movement-specific adjustments'));
