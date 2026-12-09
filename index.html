@@ -2223,7 +2223,10 @@
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) #dz-workload-strength{display:none!important}
   #dz-ws-family-controls[hidden],#dz-ws-staff-controls[hidden],#dz-ws-save-row[hidden]{display:none!important}
-#dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#tab-workout-builder-btn,#panel-workout-builder){display:none!important}
+#dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) :is(#tab-workout-builder-btn,#panel-workout-builder),body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#dz-wb-editor,#dz-wb-withdraw){display:none!important}
+.dz-wb-saved-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#D9EDF0;font-size:14px;line-height:1.65;margin:8px 0}
+.dz-wb-saved-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.dz-wb-actions{display:flex;gap:8px;flex-wrap:wrap}
 .dz-wb{max-width:900px}
 .dz-wb-suggestions{padding:14px 0;border-bottom:1px solid #41616C}
 .dz-wb-suggest-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -2897,10 +2900,16 @@
         <span class="save-status" id="status-strength">Saved</span>
       </div>
     </div>
-    <!-- Local-only coach workout builder: no player data stored or transmitted. -->
+    <!-- Private coach draft builder and per-profile published workout. -->
     <div class="panel" id="panel-workout-builder">
-      <section id="dz-workout-builder" class="dz-pitch-counts-shell dz-wb" hidden aria-label="Private workout builder">
-        <div class="dz-screening-head"><div><h2>Workout Builder</h2><p id="dz-wb-player"></p><p>Build a coach-reviewed workout from development goals and known PT diagnoses.</p></div><span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span></div>
+      <section id="dz-workout-builder" class="dz-pitch-counts-shell dz-wb" hidden aria-label="Workout">
+        <div class="dz-screening-head"><div><h2 id="dz-wb-heading">Workout Builder</h2><p id="dz-wb-player"></p><p id="dz-wb-description"></p></div><span class="dz-screening-private" id="dz-wb-access"></span></div>
+        <section aria-label="Current assigned workout">
+          <div class="dz-wb-saved-head"><h3>Current saved workout</h3><button type="button" class="cloud-button secondary" id="dz-wb-withdraw" hidden>Remove saved workout</button></div>
+          <p class="dz-screening-help" id="dz-wb-saved-status" role="status" aria-live="polite"></p>
+          <div id="dz-wb-saved-output"></div>
+        </section>
+        <div id="dz-wb-editor" hidden>
         <section class="dz-wb-suggestions" aria-label="Suggested prompt inputs">
           <div class="dz-wb-suggest-head"><div><h3>Suggested Prompt Inputs</h3><p class="dz-screening-help">Based on saved movement and strength tests. Select findings to add to your prompt.</p></div><button class="cloud-button secondary" type="button" id="dz-wb-add-all" disabled>Add all</button></div>
           <p id="dz-wb-suggest-status" class="dz-screening-help" role="status" aria-live="polite">Open this tab to load screening findings.</p>
@@ -2920,7 +2929,8 @@
         <p class="dz-screening-help">Uses a built-in exercise library and keyword matching, not an AI service. Review the athlete's PT-approved restrictions and rehabilitation stage before assigning. This tool does not diagnose or replace an individualized PT plan.</p>
         <p id="dz-wb-status" class="cloud-status" role="status" aria-live="polite"></p>
         <div id="dz-wb-output" aria-live="polite"></div>
-        <button type="button" class="cloud-button secondary" id="dz-wb-copy" hidden>Copy workout</button>
+        <div class="dz-wb-actions"><button type="button" class="cloud-button" id="dz-wb-save" hidden>Save workout</button><button type="button" class="cloud-button secondary" id="dz-wb-copy" hidden>Copy workout</button></div>
+        </div>
       </section>
     </div>
     <!-- Per-player monthly pitch counts -->
@@ -3939,7 +3949,7 @@ document.getElementById('strength-save').addEventListener('click', async ()=>{
 document.querySelectorAll('.tabbtn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     if(btn.dataset.tab==='at-home' && !window.DZ_IS_ADMIN)return;
-    if(btn.dataset.tab==='workout-builder' && !(window.DZ_AUTHORIZED===true&&['admin','pitching_coach'].includes(window.DZ_ROLE)))return;
+    if(btn.dataset.tab==='workout-builder' && !window.DZ_WORKOUT_BUILDER_CAN_VIEW?.(currentPlayerId))return;
     if(btn.dataset.tab==='evaluation' && !['admin','pitching_coach','coach'].includes(window.DZ_ROLE))return;
     document.querySelectorAll('.tabbtn').forEach(b=>b.classList.remove('active'));
     document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));

@@ -851,6 +851,7 @@
       payload.collections.playerPitchCounts=[];
       payload.collections.playerMovementScreens=[];
       payload.collections.playerStrengthScreens=[];
+      payload.collections.playerSavedWorkouts=[];
       const players=snaps[0].docs;
       // Reading one player's note sections at a time avoids bursty Firestore reads.
       for(let i=0;i<players.length;i++){
@@ -871,6 +872,8 @@
         screenings.docs.forEach(doc=>payload.collections.playerMovementScreens.push({playerId:player.id,id:doc.id,data:dzEncodeBackup(doc.data())}));
         const strengthScreens=await db.collection('players').doc(player.id).collection('strengthScreens').get();
         strengthScreens.docs.forEach(doc=>payload.collections.playerStrengthScreens.push({playerId:player.id,id:doc.id,data:dzEncodeBackup(doc.data())}));
+        const workout=await db.collection('players').doc(player.id).collection('savedWorkouts').doc('current').get({source:'server'});
+        if(workout.exists)payload.collections.playerSavedWorkouts.push({playerId:player.id,id:'current',data:dzEncodeBackup(workout.data())});
         if((i+1)%10===0)dzBackupMessage('Collecting notes and grades: '+(i+1)+' / '+players.length+' players...');
       }
       const stamp=new Date().toISOString().slice(0,10);
@@ -881,6 +884,7 @@
         payload.collections.playerPitchCounts.length+' daily pitch counts, '+
         payload.collections.playerMovementScreens.length+' private movement screenings, '+
         payload.collections.playerStrengthScreens.length+' private strength screenings, '+
+        payload.collections.playerSavedWorkouts.length+' saved workouts, '+
         payload.collections.playerCodes.length+' player IDs, '+
         payload.collections.allowlist.length+' staff records and '+
         payload.collections.coachRequests.length+' coach requests. Store the JSON securely.');
@@ -896,7 +900,8 @@
     // An optional schema-4 extension; older backups have no screening data.
     if(!('playerMovementScreens' in parsed.collections))parsed.collections.playerMovementScreens=[];
     if(!('playerStrengthScreens' in parsed.collections))parsed.collections.playerStrengthScreens=[];
-    const arrays=['players','playerCodes','allowlist','coachRequests','playerEdits','playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens'];
+    if(!('playerSavedWorkouts' in parsed.collections))parsed.collections.playerSavedWorkouts=[];
+    const arrays=['players','playerCodes','allowlist','coachRequests','playerEdits','playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens','playerSavedWorkouts'];
     if(parsed.schemaVersion===2&&!('playerSessions' in parsed.collections))
       parsed.collections.playerSessions=[];
     if(parsed.schemaVersion<4&&!('playerPitchCounts' in parsed.collections))
@@ -912,7 +917,7 @@
         if(!item || typeof item!=='object' || !item.data || typeof item.data!=='object')
           throw Error('Invalid '+key+' entry.');
         const id=key==='playerEdits'?String(item.playerId||'')+':'+String(item.section||''):
-          ['playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens'].includes(key)?String(item.playerId||'')+':'+String(item.id||''):String(item.id||'');
+          ['playerSessions','playerPitchCounts','playerMovementScreens','playerStrengthScreens','playerSavedWorkouts'].includes(key)?String(item.playerId||'')+':'+String(item.id||''):String(item.id||'');
         if(!id||id.includes('/')||seen.has(id))throw Error('Invalid or duplicate '+key+' ID: '+id);
         seen.add(id);
         return {...item,data:dzDecodeBackup(item.data)};
@@ -959,6 +964,9 @@
     }
     for(const item of decoded.playerStrengthScreens){
       if(!backupPlayers.has(item.playerId)||!window.DZ_WORKLOAD_STRENGTH?.validRecord(item.data,item.id))throw Error('Invalid strength screening backup entry.');
+    }
+    for(const item of decoded.playerSavedWorkouts){
+      if(!backupPlayers.has(item.playerId)||item.id!=='current'||!window.DZ_SAVED_WORKOUT?.validSavedWorkout(item.data))throw Error('Invalid saved workout backup entry.');
     }
     for(const item of decoded.playerEdits){
       if(!backupPlayers.has(item.playerId)||
@@ -1089,6 +1097,15 @@
           if((await tx.get(target)).exists)return;
           const d=item.data;
           tx.set(target,{date:d.date,title:d.title,values:d.values,unit:d.unit,grip:d.grip,gripUnit:d.gripUnit,revision:1,updatedBy:activeUser.email.toLowerCase(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+        });
+      }
+      // Restore only missing workouts; never overwrite the current assignment.
+      for(const item of decoded.playerSavedWorkouts){
+        const target=db.collection('players').doc(item.playerId).collection('savedWorkouts').doc('current');
+        await db.runTransaction(async tx=>{
+          if((await tx.get(target)).exists)return;
+          const d=item.data;
+          tx.set(target,{version:1,location:d.location,target:d.target,estimated:d.estimated,body:d.body,revision:1,savedBy:activeUser.uid,savedAt:firebase.firestore.FieldValue.serverTimestamp()});
         });
       }
       // Stage 3: create only missing reservations; never overwrite an existing code.

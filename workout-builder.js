@@ -1,7 +1,8 @@
-/* Role-gated coaching tool. Reads existing private screenings; no external AI, new writes or patient data export. */
+/* Private local workout generation; only explicitly published instructions are saved. */
 (function(){
 'use strict';
 const allowedRole=role=>role==='admin'||role==='pitching_coach';
+const canViewWorkout=(role,linked,id)=>typeof id==='string'&&!!id&&(allowedRole(role)||(role==='player_parent'&&linked===id));
 const exercise=(name,cue,dose,minutes,homeName,homeCue,homeDose)=>({name,cue,dose,minutes,homeName,homeCue,homeDose});
 const LIB={
  biceps:{title:'Biceps / shoulder symptom management',exercises:[
@@ -587,20 +588,100 @@ function movementAdjustmentText(p){
 function formatPlan(p){
  return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),...movementAdjustmentText(p),...(p.context?.unknownProvocation?['Unmapped provoking movement: clinician/coach must check every exercise before assigning.']:[]),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
-const api={allowedRole,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+function publishedWorkout(p){
+ if(!p||p.unmatched||p.unavailable||!['home','gym'].includes(p.location)||![15,30,45].includes(p.target)||!Number.isInteger(p.estimated)||p.estimated<=0||p.estimated>p.target||!p.groups?.length)throw Error('Generate and review a workout first.');
+ // Save athlete-facing instructions only; never persist the prompt or screening values.
+ const body=[
+  'Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',
+  ...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),
+  ...movementAdjustmentText(p),
+  ...(p.context?.unknownProvocation?['Use only exercises reviewed by your treating clinician/coach.']:[]),
+  'Use only approved, symptom-tolerated exercises. Follow your coach/PT instructions and stop any movement that worsens symptoms.'
+ ].join('\n\n');
+ if(!body||body.length>20000)throw Error('Workout is too long to save.');
+ return {version:1,location:p.location,target:p.target,estimated:p.estimated,body};
+}
+function validSavedWorkout(d){
+ return !!d&&Object.keys(d).sort().join(',')==='body,estimated,location,revision,savedAt,savedBy,target,version'
+  &&d.version===1&&['home','gym'].includes(d.location)&&[15,30,45].includes(d.target)
+  &&Number.isInteger(d.estimated)&&d.estimated>0&&d.estimated<=d.target
+  &&typeof d.body==='string'&&d.body.length>0&&d.body.length<=20000
+  &&Number.isSafeInteger(d.revision)&&d.revision>0
+  &&typeof d.savedBy==='string'&&d.savedBy.length>0&&d.savedBy.length<=128
+  &&typeof d.savedAt?.toDate==='function'&&Number.isFinite(d.savedAt.toDate().getTime());
+}
+const api={allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
+window.DZ_SAVED_WORKOUT={validSavedWorkout};
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
 if(!root||!tab)return;
 const form=$('dz-wb-form'),prompt=$('dz-wb-prompt'),duration=$('dz-wb-duration'),out=$('dz-wb-output'),copy=$('dz-wb-copy'),status=$('dz-wb-status');
-let playerId=null,plan=null,playerHand='',findings=[],generation=0,workoutVariation=0,lastWorkoutKey='';
+let playerId=null,plan=null,playerHand='',findings=[],generation=0,workoutVariation=0,lastWorkoutKey='',saved=null,savedLoaded=false,saving=false;
+const editor=$('dz-wb-editor'),saveButton=$('dz-wb-save'),withdrawButton=$('dz-wb-withdraw'),savedOutput=$('dz-wb-saved-output'),savedStatus=$('dz-wb-saved-status');
 const suggestStatus=$('dz-wb-suggest-status'),suggestList=$('dz-wb-suggest-list'),addAll=$('dz-wb-add-all');
 const permitted=()=>window.DZ_AUTHORIZED===true&&allowedRole(window.DZ_ROLE);
-const active=()=>permitted()&&!!playerId;
+const viewable=(id=playerId)=>window.DZ_AUTHORIZED===true&&canViewWorkout(window.DZ_ROLE,window.DZ_PARENT_PLAYER_ID,id);
+const active=()=>permitted()&&viewable()&&!!playerId;
+window.DZ_WORKOUT_BUILDER_CAN_VIEW=viewable;
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;}
-function clearOutput(){plan=null;out.replaceChildren();copy.hidden=true;status.textContent='';}
-function reset(){generation++;workoutVariation=0;lastWorkoutKey='';playerId=null;playerHand='';findings=[];suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
-function onPlayer(p){reset();if(!permitted()||!p?.id||p.inactive===true)return;playerId=p.id;playerHand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||'';$('dz-wb-player').textContent=p.name||'Player';root.hidden=false;tab.style.display='';}
+function updateActions(){saveButton.hidden=!active()||!plan;saveButton.disabled=saving||!savedLoaded;withdrawButton.hidden=!active()||!saved;withdrawButton.disabled=saving||!savedLoaded;}
+function clearOutput(){plan=null;out.replaceChildren();copy.hidden=true;status.textContent='';updateActions();}
+function reset(){generation++;workoutVariation=0;lastWorkoutKey='';playerId=null;playerHand='';findings=[];saved=null;savedLoaded=false;saving=false;editor.hidden=true;savedOutput.replaceChildren();savedStatus.textContent='Open this tab to load the assigned workout.';suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
+function onPlayer(p){reset();if(!p?.id||p.inactive===true||!viewable(p.id))return;playerId=p.id;editor.hidden=!active();if(active())playerHand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||'';$('dz-wb-player').textContent=p.name||'Player';$('dz-wb-heading').textContent=active()?'Workout Builder':'My Workout';$('dz-wb-description').textContent=active()?'Generate and review a workout, then save it to the athlete’s profile.':'Your current coach-assigned workout.';$('dz-wb-access').textContent=active()?'COACH EDITING':'VIEW ONLY';tab.textContent=active()?'Workout Builder':'Workout';root.hidden=false;tab.style.display='';}
+function savedRef(id){return window.DZ_SESSIONS_DB.collection('players').doc(id).collection('savedWorkouts').doc('current');}
+function paintSaved(){
+ savedOutput.replaceChildren();updateActions();
+ if(!savedLoaded)return;
+ if(!saved){savedStatus.textContent=active()?'No workout has been saved to this profile yet.':'No workout assigned yet. Check back after your coach saves one.';return;}
+ const d=saved;
+ savedStatus.textContent='Last saved '+d.savedAt.toDate().toLocaleString();
+ const section=node('section','dz-wb-plan');
+ section.append(node('h3','',d.location==='gym'?'Gym workout':'At-home workout'),node('p','dz-screening-help',d.target+' min target · ~'+d.estimated+' min estimated'));
+ for(const part of d.body.split('\n\n')){
+  if(!part.trim())continue;
+  const lines=part.split('\n');
+  if(lines.length>1){section.append(node('h4','',lines.shift()));section.append(node('p','dz-wb-saved-text',lines.join('\n')));}
+  else section.append(node('p','dz-wb-saved-text',part));
+ }
+ savedOutput.append(section);
+}
+async function loadSaved(id,token){
+ const current=()=>viewable(id)&&id===playerId&&token===generation;
+ if(!current())return;
+ saved=null;savedLoaded=false;savedOutput.replaceChildren();savedStatus.textContent='Loading assigned workout…';updateActions();
+ try{
+  const doc=await savedRef(id).get({source:'server'});
+  if(!current())return;
+  if(doc.exists&&!validSavedWorkout(doc.data()))throw Error('Invalid saved workout');
+  saved=doc.exists?doc.data():null;savedLoaded=true;paintSaved();
+ }catch(e){if(current()){saved=null;savedLoaded=false;updateActions();savedStatus.textContent='Unable to load the assigned workout. Reopen this tab to retry.';}}
+}
+async function publishOrWithdraw(remove=false){
+ if(!active()||saving||!savedLoaded||(!remove&&!plan)||!window.DZ_SESSIONS_DB)return;
+ if(remove&&!saved)return;
+ const id=playerId,token=generation,revision=saved?.revision||0;
+ const current=()=>active()&&id===playerId&&token===generation;
+ if(saved&&!window.confirm(remove?'Remove the current workout from this athlete’s account?':'Replace this athlete’s current saved workout?'))return;
+ const payload=remove?null:publishedWorkout(plan);
+ saving=true;updateActions();savedStatus.textContent=remove?'Removing workout…':'Saving workout…';
+ try{
+  const db=window.DZ_SESSIONS_DB,target=savedRef(id),user=firebase.auth().currentUser;
+  if(!user||!current())throw Error('Sign in again.');
+  await db.runTransaction(async tx=>{
+   if(!current())throw Error('Profile changed; reopen the workout tab.');
+   const prior=await tx.get(target);
+   if(!current())throw Error('Profile changed; reopen the workout tab.');
+   if((prior.exists?prior.data().revision:0)!==revision)throw Error('The saved workout changed. Reopen this tab before saving.');
+   if(remove)tx.delete(target);
+   else tx.set(target,{...payload,revision:revision+1,savedBy:user.uid,savedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  });
+  if(current()){await loadSaved(id,token);if(current()&&savedLoaded)status.textContent=remove?'Workout removed from athlete view.':'Workout saved. The athlete and linked parent can now view it.';}
+ }catch(e){if(current()){savedStatus.textContent='Save/remove failed: '+String(e.message||e);}}
+ finally{if(current()){saving=false;updateActions();}}
+}
+saveButton.addEventListener('click',()=>{publishOrWithdraw().catch(e=>{if(active())status.textContent=String(e.message||e);});});
+withdrawButton.addEventListener('click',()=>{publishOrWithdraw(true).catch(e=>{if(active())status.textContent=String(e.message||e);});});
 function paintFindings(){
  suggestList.replaceChildren();addAll.disabled=!findings.some(f=>!promptSelected(prompt.value,f));
  for(const area of ['Strength','Mobility']){
@@ -618,8 +699,12 @@ function paintFindings(){
  }
 }
 async function open(id){
- if(!active()||id!==playerId||!window.DZ_SESSIONS_DB)return;
- const token=++generation;findings=[];paintFindings();suggestStatus.textContent='Loading latest saved screening findings…';
+ if(!viewable(id)||id!==playerId||!window.DZ_SESSIONS_DB)return;
+ if(saving)return;
+ const token=++generation;
+ const savedTask=loadSaved(id,token);
+ if(!active()){await savedTask;return;}
+ findings=[];paintFindings();suggestStatus.textContent='Loading latest saved screening findings…';
  const current=()=>active()&&id===playerId&&token===generation;
  try{
   const grading=window.DZ_MOVEMENT_SCREENING,strength=window.DZ_WORKLOAD_STRENGTH;
@@ -656,7 +741,7 @@ function render(p){
  if(p.underfilled)section.append(node('p','dz-screening-help','Fewer relevant exercises fit than the selected target duration. Do not add unrelated drills or volume just to fill time.'));
  if(p.omitted?.length)section.append(node('p','dz-screening-help','Some matching goals did not fit the selected duration or constraints. Choose a longer session or narrow the prompt.'));
  section.append(node('p','dz-screening-help','Draft for coach/PT review. Follow the athlete’s approved restrictions, use tolerable resistance and adjust volume/rest as needed. Stop or modify movements that worsen symptoms.'));
- out.replaceChildren(section);copy.hidden=false;
+ out.replaceChildren(section);copy.hidden=false;updateActions();
 }
 form.addEventListener('submit',e=>{
  e.preventDefault();if(!active())return;

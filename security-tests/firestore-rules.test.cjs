@@ -131,6 +131,35 @@ async function main(){
    getDoc(doc(coach,'players','player-a','atHomePlans','2026-11-23')));
   await success('administrator reads admin-only at-home plan',
    getDoc(doc(admin,'players','player-a','atHomePlans','2026-11-23')));
+  const workoutRef=(db,id='player-a',workoutId='current')=>doc(db,'players',id,'savedWorkouts',workoutId);
+  const workoutData=(uid='pitching-uid',revision=1)=>({version:1,location:'home',target:30,estimated:27,body:'Warm-up: 4 min\n\nStrength\nSerratus wall slide — 2 × 8',revision,savedBy:uid,savedAt:serverTimestamp()});
+  await success('pitching coach saves current workout',setDoc(workoutRef(pitching),workoutData()));
+  await success('administrator reads assigned workout',getDoc(workoutRef(admin)));
+  await success('linked family reads current workout',getDoc(workoutRef(parentA)));
+  await denied('other family cannot read workout',getDoc(workoutRef(parentB)));
+  await denied('unapproved account cannot read workout',getDoc(workoutRef(pending)));
+  await denied('unverified account cannot read workout',getDoc(workoutRef(unverified)));
+  await denied('anonymous cannot read workout',getDoc(workoutRef(anonymous)));
+  await denied('ordinary coach cannot read saved workout',getDoc(workoutRef(coach)));
+  await denied('family cannot list workout records',getDocs(collection(parentA,'players','player-a','savedWorkouts')));
+  await denied('family cannot change assigned workout',setDoc(workoutRef(parentA),workoutData('parent-a-uid',2)));
+  await denied('family cannot create workout',setDoc(workoutRef(parentB,'player-b'),workoutData('parent-b-uid')));
+  await denied('family cannot remove workout',deleteDoc(workoutRef(parentA)));
+  await denied('ordinary coach cannot change workout',setDoc(workoutRef(coach),workoutData('coach-uid',2)));
+  await denied('staff cannot save raw prompt field',setDoc(workoutRef(pitching),{...workoutData('pitching-uid',2),prompt:'Private medical prompt'}));
+  await denied('staff cannot save stale revision',setDoc(workoutRef(pitching),workoutData()));
+  await denied('staff cannot spoof author UID',setDoc(workoutRef(pitching),workoutData('admin-uid',2)));
+  await denied('staff cannot save unbounded text',setDoc(workoutRef(pitching),{...workoutData('pitching-uid',2),body:'x'.repeat(20001)}));
+  await denied('staff cannot save arbitrary draft documents',setDoc(workoutRef(pitching,'player-a','draft'),workoutData()));
+  await success('administrator replaces current workout',setDoc(workoutRef(admin),workoutData('admin-uid',2)));
+  await success('admin can withdraw published workout',deleteDoc(workoutRef(admin)));
+  await success('family sees empty current workout after withdrawal',getDoc(workoutRef(parentA)));
+  await success('admin can save another current workout',setDoc(workoutRef(admin),workoutData('admin-uid')));
+  await env.withSecurityRulesDisabled(async context=>{await updateDoc(doc(context.firestore(),'players','player-a'),{inactive:true});});
+  await denied('linked family cannot read archived player workout',getDoc(workoutRef(parentA)));
+  await denied('pitching coach cannot publish to archived profile',setDoc(workoutRef(pitching),workoutData('pitching-uid',2)));
+  await success('admin can back up archived player workout',getDoc(workoutRef(admin)));
+  await env.withSecurityRulesDisabled(async context=>{await updateDoc(doc(context.firestore(),'players','player-a'),{inactive:false});});
   await denied('parent lists player codes',
    getDocs(collection(parentA,'playerCodes')));
 
