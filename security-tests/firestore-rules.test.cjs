@@ -196,6 +196,33 @@ async function main(){
     {...request,requestedRole:'admin'}));
   await denied('applicant cannot manipulate another request',
    setDoc(doc(pending,'coachRequests','admin-uid'),{...request,uid:'admin-uid'}));
+  const manual=auth('manual-uid','manual@example.test',false);
+  const sameAddress=auth('different-uid','manual@example.test',false);
+  const sameAddressVerified=auth('different-uid','manual@example.test',true);
+  const manualRef=db=>doc(db,'coachRequests','manual-uid');
+  await success('unverified applicant creates registration immediately',setDoc(manualRef(manual),{uid:'manual-uid',email:'manual@example.test',status:'awaiting_verification',requestedAt:serverTimestamp(),requestedRole:'parent',playerName:'Sample Pitcher A',playerCode:''}));
+  await success('admin sees unverified registration',getDoc(manualRef(admin)));
+  await success('unverified applicant reads own registration',getDoc(manualRef(manual)));
+  await denied('unverified applicant cannot read another registration',getDoc(doc(manual,'coachRequests','pending-uid')));
+  await denied('same email different UID cannot read registration',getDoc(manualRef(sameAddress)));
+  await denied('unverified applicant cannot manually verify self',updateDoc(manualRef(manual),{status:'pending',manualVerifiedAt:serverTimestamp(),manualVerifiedBy:'manual@example.test'}));
+  await success('applicant records email request outcome',updateDoc(manualRef(manual),{verificationAttempts:1,verificationLastAt:serverTimestamp(),verificationLastResult:'requested'}));
+  await denied('applicant cannot forge email verification via telemetry',updateDoc(manualRef(manual),{verificationAttempts:2,verificationLastAt:serverTimestamp(),verificationLastResult:'verified'}));
+  await success('admin manually verifies identity without granting access',updateDoc(manualRef(admin),{status:'pending',manualVerifiedAt:serverTimestamp(),manualVerifiedBy:'admin@example.test'}));
+  await denied('manual verification alone does not grant roster access',getDoc(doc(manual,'players','player-a')));
+  await denied('manual verification cannot grant admin role',setDoc(doc(admin,'allowlist','manual@example.test'),{role:'admin',active:true,manualVerifiedUid:'manual-uid'}));
+  const batch=writeBatch(admin);
+  batch.set(doc(admin,'allowlist','manual@example.test'),{role:'player_parent',active:true,playerId:'player-a',manualVerifiedUid:'manual-uid'});
+  batch.update(manualRef(admin),{status:'approved',reviewedBy:'admin@example.test',reviewedAt:serverTimestamp()});
+  await success('admin separately approves linked player access',batch.commit());
+  await success('manually verified approved account reads own profile',getDoc(doc(manual,'players','player-a')));
+  await success('manually verified account reads policy gate',getDoc(doc(manual,'rolePolicy','v2')));
+  await denied('manually verified parent cannot read other profile',getDoc(doc(manual,'players','player-b')));
+  await denied('same email unverified different UID cannot use manual access',getDoc(doc(sameAddress,'players','player-a')));
+  await denied('same email verified different UID cannot use manual access',getDoc(doc(sameAddressVerified,'players','player-a')));
+  await denied('manually verified parent cannot edit player',updateDoc(doc(manual,'players','player-a'),{screeningHand:'L'}));
+  await success('admin revokes manually verified access',updateDoc(doc(admin,'allowlist','manual@example.test'),{active:false}));
+  await denied('revoked manual account denied',getDoc(doc(manual,'players','player-a')));
   await denied('users cannot read server-only notification quota',
    getDoc(doc(admin,'_notificationQuota','2026-11-23')));
   await denied('users cannot modify server-only notification quota',

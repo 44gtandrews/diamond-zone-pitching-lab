@@ -2555,12 +2555,12 @@
         <h3 class="field-label" id="admin-pending-heading">Pending Access Requests <span id="cloud-pending-count" class="dz-count">0</span></h3>
         <button type="button" id="cloud-refresh-requests" class="cloud-button secondary">Refresh requests</button>
       </div>
-      <p class="cloud-help">Verified applicants are grouped by their requested registration type. Review the applicant's details and confirm the correct role and linked player before approving. Suggested matches never grant access automatically.</p>
+      <p class="cloud-help">Registrations appear before email verification. Review verification request history and confirm the correct identity, role and linked player. Manual identity verification requires independent confirmation and does not grant access by itself. Suggested matches never grant access automatically.</p>
       <h4 class="dz-request-group-title">Players &amp; Parents <span id="cloud-pending-family-count" class="dz-count">0</span></h4>
       <ul class="dz-coach-list" id="cloud-pending-family" aria-label="Pending player and guardian registration requests"></ul>
       <h4 class="dz-request-group-title">Coaches <span id="cloud-pending-coach-count" class="dz-count">0</span></h4>
       <ul class="dz-coach-list" id="cloud-pending-requests" aria-label="Pending coach and legacy requests"></ul>
-      <details id="cloud-awaiting-verification-details" class="dz-verification-details">
+      <details id="cloud-awaiting-verification-details" class="dz-verification-details" open>
         <summary>Awaiting email verification <span id="cloud-awaiting-verification-count">0</span></summary>
         <ul id="cloud-awaiting-verification" class="dz-coach-list"></ul>
       </details>

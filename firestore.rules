@@ -9,15 +9,27 @@ service cloud.firestore {
     function approvalPath() {
       return /databases/$(database)/documents/allowlist/$(request.auth.token.email);
     }
+    function signedIn() {
+      return request.auth != null && request.auth.token.email is string;
+    }
+    function boundAccount(data) {
+      return !('manualVerifiedUid' in data) || data.manualVerifiedUid == request.auth.uid;
+    }
+    function manualAccess(data) {
+      return data.get('manualVerifiedUid', '') == request.auth.uid
+        && data.role != 'admin';
+    }
     function approved() {
-      return verified() && exists(approvalPath())
-        && get(approvalPath()).data.active == true;
+      return signedIn() && exists(approvalPath())
+        && get(approvalPath()).data.active == true
+        && boundAccount(get(approvalPath()).data)
+        && (verified() || manualAccess(get(approvalPath()).data));
     }
     function role() {
       return get(approvalPath()).data.role;
     }
     function isAdmin() {
-      return approved() && role() == 'admin';
+      return verified() && approved() && role() == 'admin';
     }
     function isPitchingCoach() {
       return approved() && role() == 'pitching_coach';
@@ -36,6 +48,7 @@ service cloud.firestore {
       return data.keys().hasAll(['role', 'active'])
         && data.role in ['admin', 'pitching_coach', 'coach', 'player_parent']
         && data.active is bool
+        && (!('manualVerifiedUid' in data) || (data.manualVerifiedUid is string && data.manualVerifiedUid.size() > 0 && data.role != 'admin'))
         && (
           (data.role == 'player_parent'
             && data.keys().hasAll(['playerId'])
@@ -49,11 +62,12 @@ service cloud.firestore {
     // Frontend rollout gate: a successful get (even if the doc is missing)
     // confirms that Role Policy v2 rules have been published. No listing or writing.
     match /rolePolicy/{policy} {
-      allow get: if verified() && policy == 'v2';
+      allow get: if (verified() || approved()) && policy == 'v2';
       allow list, create, update, delete: if false;
     }
     match /allowlist/{email} {
-      allow get: if isAdmin() || (verified() && request.auth.token.email == email);
+      allow get: if isAdmin() || (verified() && request.auth.token.email == email)
+        || (signedIn() && request.auth.token.email == email && resource.data.get('manualVerifiedUid', '') == request.auth.uid);
       allow list: if isAdmin();
       allow create: if isAdmin() && validStaff(request.resource.data);
       allow update: if isAdmin()
@@ -124,7 +138,7 @@ service cloud.firestore {
                   || request.resource.data.playerCode.matches('^[1-9][0-9]{5}$')))
           );
       }
-      allow get: if isAdmin() || (verified() && request.auth.uid == userId);
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == userId);
       allow list: if isAdmin();
       // Keep legacy verified request creation and admin backup restore compatible.
       allow create: if (isAdmin()
@@ -149,6 +163,22 @@ service cloud.firestore {
         && resource.data.email == request.auth.token.email.lower()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status == 'pending')
+        // Applicant reports the email request outcome, NOT proof of delivery or verification.
+        || (signedIn() && request.auth.uid == userId
+          && resource.data.email == request.auth.token.email.lower()
+          && resource.data.status == 'awaiting_verification'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verificationAttempts','verificationLastAt','verificationLastResult'])
+          && request.resource.data.verificationAttempts is int
+          && request.resource.data.verificationAttempts == resource.data.get('verificationAttempts', 0) + 1
+          && request.resource.data.verificationAttempts <= 1000
+          && request.resource.data.verificationLastAt == request.time
+          && request.resource.data.verificationLastResult in ['requested','failed'])
+        // An administrator can attest to identity separately from approval.
+        || (isAdmin() && resource.data.status == 'awaiting_verification'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','manualVerifiedAt','manualVerifiedBy'])
+          && request.resource.data.status == 'pending'
+          && request.resource.data.manualVerifiedAt == request.time
+          && request.resource.data.manualVerifiedBy == request.auth.token.email)
         || (isAdmin()
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.email == resource.data.email
