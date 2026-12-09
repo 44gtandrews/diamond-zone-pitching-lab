@@ -171,3 +171,35 @@ assert.ok(!flat(w.buildPlan('weak ER, no bands','home',30)).some(e=>/band/i.test
 assert.ok(goalKeys('weak legs, no issues with scapular stability').includes('legs'));
 assert.ok(!goalKeys('weak legs, no issues with scapular stability').includes('wallAngel'));
 console.log('Free-text coaching language: shorthand, focused goals, mixed observations, sides, common restrictions and both settings passed.');
+
+const example='History of bicep tendinitis, needs scapular strength';
+const interpreted=w.interpretCoachingText(example);
+assert.equal(interpreted.history.length,1);
+assert.equal(interpreted.symptoms.length,0);
+assert.ok(interpreted.goals.some(g=>g.key==='scapStrength'));
+for(const loc of ['home','gym']){
+ const p=w.buildPlan(example,loc,30);
+ assert.deepEqual(p.groups.map(g=>g.key),['scapStrength']);
+ assert.ok(p.estimated>=26&&p.estimated<=30,'Scap strength session should use the budget: '+p.estimated);
+ assert.ok(flat(p).length>=6);
+ assert.ok(flat(p).some(e=>e.name==='Prone Y raise'));
+ assert.ok(flat(p).some(e=>e.name==='Prone T raise'));
+ assert.ok(flat(p).some(e=>e.name==='Quadruped scapular push-up'));
+ assert.ok(!flat(p).some(e=>/biceps? (?:isometric|curl)|hammer curl/i.test(e.name)));
+ assert.equal(p.context.history,true);
+ assert.equal(p.context.activeSymptoms,false);
+}
+assert.ok(w.buildPlan('History of biceps tendinitis','home',30).unmatched);
+assert.ok(w.buildPlan('History of biceps tendinitis and needs scapular strength','home',30).groups.some(g=>g.key==='scapStrength'));
+const activeScap=w.buildPlan('Current biceps tendinitis, needs scapular strength','home',30);
+assert.ok(activeScap.groups.some(g=>g.key==='biceps'));
+assert.ok(activeScap.groups.some(g=>g.key==='scapStrength'));
+assert.ok(activeScap.context.activeSymptoms);
+assert.ok(!flat(activeScap).some(e=>/biceps? curl|hammer curl/i.test(e.name)));
+const historyLeg=w.buildPlan('History of bicep tendinitis, weak legs','home',30);
+assert.deepEqual(historyLeg.groups.map(g=>g.key),['legs']);
+assert.ok(historyLeg.estimated>=26);
+assert.ok(w.buildPlan('History of shoulder pain, no overhead work, needs scapular strength','home',30).groups.some(g=>g.key==='scapStrength'));
+assert.ok(!flat(w.buildPlan('History of shoulder pain, no overhead work, needs scapular strength','home',30)).some(e=>/wall slide|prone y|overhead|elevated/i.test(e.name)));
+assert.ok(!flat(w.buildPlan('Current biceps tendinitis, no direct biceps loading, scapular strength','home',30)).some(e=>/biceps? isometric|biceps? curl|hammer curl/i.test(e.name)));
+console.log('History-aware selection: prior injury vs current symptoms vs goals, scapular coverage, duration, and constraints passed.');
