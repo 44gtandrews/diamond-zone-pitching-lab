@@ -2163,7 +2163,18 @@
   .dz-screening-action:disabled{opacity:.45;cursor:default}
   .dz-screening-discard{background:#20333C;border-color:#47616A}
   .dz-screening-table .dz-screening-group th,.dz-screening-table .dz-screening-group td{background:#235B65!important;color:#FFFFFF!important;border-top:5px solid #0E2028;border-bottom:2px solid #65C4CB;border-right:0;padding:14px 12px;text-transform:uppercase;font-size:15px;font-weight:900;letter-spacing:.10em}
-  .dz-screening-table .dz-screening-group .dz-screening-label{border-left:5px solid #65D5DB;padding-left:12px;white-space:nowrap}
+  .dz-screening-library{border:1px solid #41616C;border-radius:8px;padding:12px;margin:12px 0;background:#102A34}
+.dz-screening-library>summary,.dz-screening-folder>summary{cursor:pointer;font-weight:800;color:#E9F7F8;padding:6px}
+.dz-screening-library input[type=search]{width:100%;box-sizing:border-box;background:#0C2027;color:#ECF6F7;border:1px solid #41616C;border-radius:5px;padding:10px;font-size:14px}
+.dz-screening-compare-label{display:flex!important;align-items:center;gap:8px;flex-direction:row!important}
+#dz-screening-library-list{max-height:320px;overflow:auto}
+.dz-screening-folder{border-top:1px solid #36535D;padding:4px 0}
+.dz-screening-library-item{width:100%;display:flex;flex-direction:column;text-align:left;gap:4px;padding:11px 14px;background:#142F39;color:#E9F7F8;border:1px solid #36535D;border-radius:6px;margin:5px 0;cursor:pointer}
+.dz-screening-library-item[aria-pressed=true]{border-color:#65D5DB;background:#193843;box-shadow:inset 4px 0 #65D5DB}
+.dz-screening-library-title{font-size:15px;font-weight:800;overflow-wrap:anywhere}
+.dz-screening-library-meta{font-size:12px;color:#B4CDD2}
+.dz-screening-selection{font-size:16px;font-weight:800;color:#E9F7F8;margin:14px 0}
+.dz-screening-table .dz-screening-group .dz-screening-label{border-left:5px solid #65D5DB;padding-left:12px;white-space:nowrap}
   .dz-screening-title{display:block;width:100%;min-width:0;box-sizing:border-box;padding:9px 8px;margin:0 0 6px;border:1px solid #4D8892;border-radius:4px;background:#0E2630;color:#F4FBFC;font:800 13px Inter,sans-serif;text-align:center}
   .dz-screening-title::placeholder{color:#A4BDC5;font-weight:600}
   .dz-screening-title:focus{outline:2px solid #65D5DB;outline-offset:1px}
@@ -2879,18 +2890,25 @@
           <div><h2>Movement Screening</h2><p>Standardized movement screen · name each assessment and compare progress.</p></div>
           <span class="dz-screening-private">ADMIN + PITCHING COACH ONLY</span>
         </div>
+        <details class="dz-screening-library" open>
+          <summary id="dz-screening-library-summary">Screening library</summary>
+          <div class="dz-screening-controls"><label>Find screening<input type="search" id="dz-screening-search" placeholder="Search by title or date"></label><label class="dz-screening-compare-label"><input type="checkbox" id="dz-screening-compare" disabled> Compare saved assessments</label></div>
+          <div id="dz-screening-library-list" aria-label="Saved assessment folders"></div>
+        </details>
         <div class="dz-screening-controls">
-          <label>Assessment date<input type="date" id="dz-screening-date"></label>
+          <label>New assessment date<input type="date" id="dz-screening-date"></label>
           <button type="button" class="dz-screening-action" id="dz-screening-add" disabled>+ New screening</button>
         </div>
+        <p id="dz-screening-selection" class="dz-screening-selection"></p>
         <div class="dz-screening-legend" aria-label="Screening score key">
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
-        <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Historical assessments are shown in this same layout, recalculated from compatible saved readings. Converted columns are read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
+        <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Choose a saved screening above to open it. Administrators can correct older assessments in their original format; the comparison view uses compatible saved readings in the current layout and is read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
         <p class="dz-screening-help">Strength coaching colors: green ≥90% of initial same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. The first full assessment establishes each measured exercise baseline; if unavailable, the first Workload reading does. These are provisional monitoring bands, not age norms or injury-risk thresholds. Use identical setup and test conditions.</p>
         <p class="dz-screening-help">Tap the i icon beside a test for setup instructions and provisional scoring targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>
         <div class="dz-screening-scroll" id="dz-screening-matrix" tabindex="0" aria-label="Scrollable screening table"></div>
+        <div class="dz-screening-controls"><button type="button" class="cloud-button" id="dz-screening-save-selected" hidden disabled>Save screening changes</button></div>
       </section>
       <div class="field-block">
         <div class="field-label">Strength &amp; mobility concerns</div>
