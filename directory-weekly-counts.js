@@ -87,7 +87,7 @@ async function loadPlayerMobility(db,id,utils,hand='',strengthUtils){
     cursor=page.docs[page.docs.length-1];
   }
 }
-const mobilityBand=t=>t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
+const mobilityBand=t=>(typeof module!=='undefined'&&module.exports?require('./movement-screening.js'):window.DZ_MOVEMENT_SCREENING).compositeBand(t);
 const api={recentDays,weekSummary,loadPlayerWeek,mobilityAllowed,mobilitySummary,loadPlayerMobility,mobilityBand};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;

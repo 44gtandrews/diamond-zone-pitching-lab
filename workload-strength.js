@@ -102,7 +102,7 @@ function renderFamily(){
   const record=selected.source==='Workload'?state.workload.find(d=>'workload_'+d.date===selected.id):state.mobility.find(d=>d.templateId+'_'+d.date===selected.id);
   const latestScreen=state.mobility.filter(v=>v.date<=record.date).slice().sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
   const report=grading.baselineReport(record,state.hand,state.mobility,state.workload);
-  const ratio=report.grades[6];box.append(node('p','dz-screening-help','Throwing-arm ER/IR: '+ratio.detail),node('p','dz-screening-help','Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial')));
+  const ratio=report.grades[6];const total=node('p','dz-strength-grade dz-ws-draft-score','Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial'));total.dataset.total=grading.compositeBand(report);box.append(node('p','dz-screening-help','Throwing-arm ER/IR: '+ratio.detail),total);
   const lateral=grading.forceGrade(grading.forceFor(record,'lateral',state.hand),grading.initialReference(record.date,state.hand,state.mobility,state.workload,['lateral'])[0]??null);
   const rec=node('div','dz-strength-recommendations');window.DZ_STRENGTH_RECOMMENDATION_RENDER(rec,grading.strengthRecommendations(report,grading.hasScreenFlag(latestScreen),[{key:'lateral',grade:lateral}]));box.append(node('h3','dz-strength-rec-heading','Recommended strength drills · selected test'),rec);
  }
@@ -127,7 +127,7 @@ function renderInputs(){
   const lateral=grading.forceGrade(grading.forceFor(d,'lateral',state.hand),refs()[3]??null);
   window.DZ_STRENGTH_RECOMMENDATION_RENDER(rec,grading.strengthRecommendations(report,grading.hasScreenFlag(latestScreen),[{key:'lateral',grade:lateral}]));
  };
- const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs()[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}const total=box.querySelector('.dz-ws-draft-score');if(total){const report=grading.baselineReport(d,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d));total.textContent='Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial');total.dataset.total=!report.complete?'partial':report.points===14?'pass':report.points>=7?'limited':'fail';}refreshRecommendations();};
+ const refreshGrades=()=>{if(!grading)return;for(const h of hints){const g=grading.forceGrade(grading.forceFor(d,h.key,state.hand),refs()[h.i]??null);h.hint.textContent=g.detail;h.hint.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';h.input.dataset.strengthGrade=g.score===null?'blank':String(g.score);}const g=grading.balanceGrade(grading.forceFor(d,'ir',state.hand),grading.forceFor(d,'er',state.hand));const ratio=box.querySelector('.dz-ws-ratio');if(ratio){ratio.textContent='Throwing-arm ER/IR: '+g.detail;ratio.dataset.total=g.score===2?'pass':g.score===1?'limited':g.score===0?'fail':'partial';}const total=box.querySelector('.dz-ws-draft-score');if(total){const report=grading.baselineReport(d,state.hand,state.mobility,state.workload.filter(v=>v.date!==d.date).concat(d));total.textContent='Strength score: '+(report.scored?report.points+'/'+(2*report.scored):'—')+' · '+report.scored+'/7 graded'+(report.complete?'':' · partial');total.dataset.total=grading.compositeBand(report);}refreshRecommendations();};
  const head=node('div','dz-ws-row dz-ws-head');head.append(node('span','','Exercise'),node('span','',state.hand==='L'?'Left · Throwing arm':state.hand==='R'?'Left · Optional':'Left'),node('span','',state.hand==='R'?'Right · Throwing arm':state.hand==='L'?'Right · Optional':'Right'));box.append(head);
  for(const [i,t] of TESTS.entries()){
   const row=node('div','dz-ws-row'),label=node('label','',t.label+(t.key==='grip'?' · lbs':''));label.title=t.guide;if(window.DZ_SCREENING_INFO_CONTROL)label.append(window.DZ_SCREENING_INFO_CONTROL(t.label,t.guide,null));row.append(label);
@@ -150,6 +150,8 @@ function renderScoreHistory(){
  if(!state.hand||!data.length){box.append(node('p','dz-screening-empty',state.hand?'No saved strength scores yet.':'Select the throwing arm to display strength scores.'));return;}
  const last=data[data.length-1],summary=node('div','dz-ws-score-summary');
  const strong=node('strong','',last.scored?last.points+'/'+(2*last.scored):'—');
+ const band=d=>window.DZ_MOVEMENT_SCREENING.compositeBand(d);
+ strong.dataset.total=band(last);
  summary.append(strong,node('span','','Latest strength score · '+last.scored+'/7 graded · '+last.date));box.append(summary);
  const grading=window.DZ_MOVEMENT_SCREENING,latestScreen=state.mobility.filter(v=>v.date<=last.date).slice().sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
  if(grading&&window.DZ_STRENGTH_RECOMMENDATION_RENDER){const latestRec=node('div','dz-strength-recommendations');const record=last.source==='Workload'?state.workload.find(v=>v.date===last.date):state.mobility.find(v=>v.templateId+'_'+v.date===last.id);const extra=record?[{key:'lateral',grade:grading.forceGrade(grading.forceFor(record,'lateral',state.hand),grading.initialReference(last.date,state.hand,state.mobility,state.workload,['lateral'])[0])}]:[];window.DZ_STRENGTH_RECOMMENDATION_RENDER(latestRec,grading.strengthRecommendations(last,grading.hasScreenFlag(latestScreen),extra));box.append(node('h3','dz-strength-rec-heading','Recommended strength drills · latest saved test'),latestRec);}
@@ -164,13 +166,13 @@ function renderScoreHistory(){
   if(!d.complete){prev=null;continue;}
   const x=X(d),y=Y(d.points);
   if(prev&&prev.date!==d.date)chart.append(svg('line',{x1:prev.x,y1:prev.y,x2:x,y2:y,stroke:'#65D5DB','stroke-width':2.5}));
-  const point=svg('circle',{cx:x,cy:y,r:5,fill:'#65D5DB'});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/14'));chart.append(point);prev={x,y,date:d.date};
+  const point=svg('circle',{cx:x,cy:y,r:5,fill:({pass:'#70D69B',limited:'#F2D36B',below:'#F4A460',fail:'#FF8790',pain:'#F3A3D7',partial:'#A8BAC2'})[band(d)]});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/14'));chart.append(point);prev={x,y,date:d.date};
  }
- for(const d of data.filter(d=>!d.complete&&d.scored)){const point=svg('circle',{cx:X(d),cy:Y(14*d.points/(2*d.scored)),r:5,fill:'#142B35',stroke:'#F4B76A','stroke-width':2});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/'+(2*d.scored)+' graded points · partial (normalized for display)'));chart.append(point);}
+ for(const d of data.filter(d=>!d.complete&&d.scored)){const point=svg('circle',{cx:X(d),cy:Y(14*d.points/(2*d.scored)),r:5,fill:'#142B35',stroke:'#A8BAC2','stroke-width':2});point.append(svg('title',{},d.date+' · '+d.source+' · '+d.points+'/'+(2*d.scored)+' graded points · partial (normalized for display)'));chart.append(point);}
  if(data.some(d=>d.scored))box.append(chart);
- box.append(node('p','dz-screening-empty','Teal line: complete /14 scores. Hollow orange points: partial scores scaled to /14 for display only; not connected to the complete trend.'));
+ box.append(node('p','dz-screening-empty','Teal line: complete /14 scores; point colors show composite coaching bands. Hollow gray points: partial scores scaled to /14 for display only; not connected to the complete trend.'));
  const table=node('table','dz-ws-history-table'),thead=node('thead'),head=node('tr');for(const label of ['Date','Source','Score (graded)','Coverage'])head.append(node('th','',label));thead.append(head);table.append(thead);
- const tb=node('tbody');for(const d of data.slice().reverse()){const tr=node('tr');for(const value of [d.date,d.source+(d.title?' · '+d.title:''),d.scored?d.points+'/'+2*d.scored:'—',d.scored+'/7'+(d.complete?'':' · partial')])tr.append(node('td','',value));tb.append(tr);}table.append(tb);box.append(table);
+ const tb=node('tbody');for(const d of data.slice().reverse()){const tr=node('tr');for(const [i,value] of [d.date,d.source+(d.title?' · '+d.title:''),d.scored?d.points+'/'+2*d.scored:'—',d.scored+'/7'+(d.complete?'':' · partial')].entries()){const td=node('td','',value);if(i===2)td.dataset.total=band(d);tr.append(td);}tb.append(tr);}table.append(tb);box.append(table);
 }
 function renderChart(){
  renderScoreHistory();
