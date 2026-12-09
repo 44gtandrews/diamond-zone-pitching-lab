@@ -125,13 +125,24 @@
       ...info
     };
     const ref=db.collection('coachRequests').doc(user.uid);
-    // Unverified accounts cannot read requests. Firestore create-only rules
-    // protect against replacing an existing application.
-    if(user.emailVerified){
-      const existing=await ref.get();
-      if(existing.exists)throw Error('An access request already exists. Contact the administrator if changes are needed.');
-    }
+    // The applicant can inspect only their own request, even before verification.
+    const existing=await ref.get({source:'server'});
+    if(existing.exists)return;
     await ref.set(data);
+  }
+  async function requestVerification(user){
+    let result='requested',failure=null,recorded=true;
+    try{await user.sendEmailVerification();}catch(e){result='failed';failure=e;}
+    try{
+      const ref=db.collection('coachRequests').doc(user.uid);
+      await db.runTransaction(async tx=>{
+        const doc=await tx.get(ref);
+        if(!doc.exists||doc.data().status!=='awaiting_verification')return;
+        tx.update(ref,{verificationAttempts:(doc.data().verificationAttempts||0)+1,
+          verificationLastAt:firebase.firestore.FieldValue.serverTimestamp(),verificationLastResult:result});
+      });
+    }catch(e){recorded=false;console.warn('Unable to record verification request outcome',e);}
+    return {failure,recorded};
   }
   function toggleSignup(active){
     signupMode=active;
@@ -391,14 +402,26 @@
       showAuth('Account sign in','Approved staff and linked player/family accounts can securely view their authorized profiles.');
       return;
     }
-    if(!user.emailVerified) {
-      showAuth('Verify your email','Open your Firebase verification email and confirm your address before entering the portal.','verify');
-      return;
-    }
     showAuth('Checking account approval','Verifying your permission to access the portal.','loading');
     try {
       await user.getIdToken(true);
-      const doc=await db.collection('allowlist').doc(emailKey(user.email)).get();
+      if(version!==accessVersion)return;
+      if(!user.emailVerified){
+        const request=await db.collection('coachRequests').doc(user.uid).get({source:'server'});
+        if(version!==accessVersion)return;
+        if(!request.exists){
+          showAuth('Complete your access request','Submit your registration now so an administrator can review it even before email verification.','request');return;
+        }
+        const d=request.data();
+        if(d.status==='denied'){showAuth('Access request denied','Contact DiamondZone for assistance.','verify');return;}
+        if(!d.manualVerifiedAt){
+          showAuth('Verify your email','Your registration is visible to the administrator. Confirm your email, resend the message, or contact DiamondZone for manual identity verification.','verify');return;
+        }
+        if(d.status!=='approved'){
+          showAuth('Access request pending','An administrator manually verified your identity. Access still requires separate role approval.','verify');return;
+        }
+      }
+      const doc=await db.collection('allowlist').doc(emailKey(user.email)).get({source:'server'});
       if(version!==accessVersion) return;
       if(!doc.exists||doc.data().active!==true){
         if(doc.exists && doc.data().active===false){
@@ -442,6 +465,12 @@
         }
         return;
       }
+      if(doc.data().manualVerifiedUid && doc.data().manualVerifiedUid!==user.uid){
+        showAuth('Account identity mismatch','Contact an administrator to review the account linked to this address.','verify');return;
+      }
+      if(!user.emailVerified && (doc.data().manualVerifiedUid!==user.uid||doc.data().role==='admin')){
+        showAuth('Verify your email','Email verification is still required for this account.','verify');return;
+      }
       staff=doc.data();
       await showAllowed();
     }catch(e) {
@@ -473,18 +502,14 @@
     const btn=$('cloud-signup');btn.disabled=true;
     try{
       const result=await auth.createUserWithEmailAndPassword(email,password);
-      let recorded=false;
-      try{
-        await createAccessRequest(result.user,info);
-        recorded=true;
-      }catch(e){
-        console.warn('New account created, but request creation needs retry',e);
+      try{await createAccessRequest(result.user,info);}
+      catch(e){
+        showAuth('Complete your access request','Your sign-in account exists, but registration was not recorded. Submit the registration again to appear in the Admin Center.','request',friendly(e));return;
       }
-      await result.user.sendEmailVerification();
-      showAuth('Verification sent',
-        'Verify your email, then your registration will be reviewed by an administrator. No player data can be accessed before approval.','verify',
-        recorded?'Verification sent to '+email:
-        'Verification sent. After verifying, use Continue to finish submitting your access request.');
+      const delivery=await requestVerification(result.user);
+      showAuth(delivery.failure?'Verification request failed':'Verification requested',
+        'Your registration is already visible to the administrator. Email verification or manual identity verification is required before separate access approval.','verify',
+        delivery.failure?friendly(delivery.failure):'Firebase accepted the email request. Delivery to your inbox is not confirmed.');
     }catch(e){notify(status,friendly(e),true);}
     finally{btn.disabled=false;}
   });
@@ -493,8 +518,9 @@
   $('cloud-request-intent-submit').addEventListener('click',async()=>{
     const btn=$('cloud-request-intent-submit');btn.disabled=true;
     try{
-      if(!auth.currentUser?.emailVerified)throw Error('Verify your email before requesting access.');
+      if(!auth.currentUser)throw Error('Sign in before requesting access.');
       await createAccessRequest(auth.currentUser,applicantIntent());
+      if(!auth.currentUser.emailVerified)await requestVerification(auth.currentUser);
       await checkAccess(auth.currentUser);
     }catch(e){notify(status,friendly(e),true);}
     finally{btn.disabled=false;}
@@ -514,7 +540,9 @@
   $('cloud-resend').addEventListener('click',async()=>{
     try{
       if(!auth.currentUser)throw Error('Sign in first');
-      await auth.currentUser.sendEmailVerification();notify(status,'Verification message sent. Check your inbox and spam folder.');
+      const result=await requestVerification(auth.currentUser);
+      if(result.failure)throw result.failure;
+      notify(status,'Firebase accepted the verification email request. Check inbox and spam; delivery is not confirmed.'+(result.recorded?'':' Attempt history could not be recorded.'));
     }catch(e){notify(status,friendly(e),true);}
   });
   $('cloud-verify-signout').addEventListener('click',()=>auth.signOut());
@@ -1207,10 +1235,26 @@
         throw Error('Admin demotion cancelled.');
     }
   }
-  async function decideRequest(doc,decision,role='coach',playerId=''){
+  async function manuallyVerifyRequest(doc){
     if(staff?.role!=='admin')throw Error('Administrator required');
     const data=doc.data(),email=emailKey(data.email);
+    if(!email||data.uid!==doc.id||email===emailKey(activeUser.email))throw Error('Invalid applicant identity');
+    if(!window.confirm('Have you independently confirmed the identity of '+email+' and their ownership of this signup? This bypasses email verification for this specific account only. It does not approve portal access.'))return;
+    await requirePermissionRules();
+    await db.runTransaction(async tx=>{
+      const live=await tx.get(doc.ref);
+      if(!live.exists||live.data().status!=='awaiting_verification'||live.data().uid!==doc.id||emailKey(live.data().email)!==email)throw Error('Registration changed; refresh and review again.');
+      tx.update(doc.ref,{status:'pending',manualVerifiedAt:firebase.firestore.FieldValue.serverTimestamp(),manualVerifiedBy:activeUser.email});
+    });
+    notify($('cloud-request-status'),email+' — manually verified; awaiting separate role approval.');
+  }
+  async function decideRequest(doc,decision,role='coach',playerId=''){
+    if(staff?.role!=='admin')throw Error('Administrator required');
+    const live=await doc.ref.get({source:'server'});if(!live.exists)throw Error('Request no longer exists.');
+    const data=live.data(),email=emailKey(data.email);
+    if(data.uid!==doc.id||!email)throw Error('Invalid applicant identity');
     if(email===emailKey(activeUser.email))throw Error('Cannot modify your own administrator access');
+    if(decision==='approved'&&data.status==='awaiting_verification')throw Error('Verify the applicant before approving access.');
     if(!['approved','denied','pending'].includes(decision))throw Error('Unknown decision');
     await requirePermissionRules();
     const allowRef=db.collection('allowlist').doc(email);
@@ -1223,6 +1267,12 @@
       confirmAdminRole(email,current.exists?current.data().role:null,role);
       const next={...(current.exists?current.data():{}),
         active:true,role,approvedBy:activeUser.email,updatedAt:stamp};
+      if(data.manualVerifiedAt){
+        if(role==='admin')throw Error('Administrator access requires Firebase email verification; manual verification cannot grant it.');
+        next.manualVerifiedUid=data.uid;
+      }else if(next.manualVerifiedUid && next.manualVerifiedUid!==data.uid){
+        throw Error('Account already bound to a different signup. Review identity before changing access.');
+      }
       if(linkedId)next.playerId=linkedId;else delete next.playerId;
       batch.set(allowRef,next);
     }else if(current.exists){
@@ -1242,6 +1292,7 @@
     const live=await doc.ref.get();
     if(!live.exists)throw Error('Account no longer exists. Refresh the list.');
     confirmAdminRole(doc.id,live.data().role,role);
+    if(role==='admin'&&live.data().manualVerifiedUid)throw Error('Manually verified accounts cannot be promoted to administrator through this portal.');
     const next={...live.data(),role,
       updatedAt:firebase.firestore.FieldValue.serverTimestamp(),
       updatedBy:activeUser.email};
@@ -1280,6 +1331,11 @@
         type.textContent='Requested: '+
           (registration().label[requested]||'Not specified (legacy signup)');
         box.append(type);
+        const delivery=document.createElement('div');
+        const count=Number.isInteger(d.verificationAttempts)?d.verificationAttempts:0;
+        delivery.textContent='Email request: '+(d.verificationLastResult==='requested'?'Firebase request accepted (delivery unconfirmed)':d.verificationLastResult==='failed'?'Last request failed':'Not recorded')+' · '+count+' recorded attempt'+(count===1?'':'s')+(d.verificationLastAt?' · '+d.verificationLastAt.toDate().toLocaleString():'');
+        box.append(delivery);
+        if(d.manualVerifiedAt){const audit=document.createElement('div');audit.textContent='Identity manually verified by '+d.manualVerifiedBy+' · '+d.manualVerifiedAt.toDate().toLocaleString();box.append(audit);}
         if(registration().family(requested)){
           const player=document.createElement('div');
           player.textContent='Player provided: '+(d.playerName||'Not provided')+
@@ -1324,7 +1380,7 @@
           const isFamily=registration().family(d.requestedRole);
           if(isFamily)familyCount++;else coachCount++;
           const picker=pickerFor(d);
-          const li=coachCard(email,meta+' · Verified email',[
+          const li=coachCard(email,meta+(d.manualVerifiedAt?' · Manually verified identity':' · Verified email'),[
             {label:'Approve selected role',run:()=>decideRequest(
               request,'approved',picker.select.value,picker.linked.value)},
             {label:'Deny',secondary:true,run:()=>decideRequest(request,'denied')}
@@ -1334,7 +1390,9 @@
           (isFamily?family:pending).appendChild(li);
         }else if(d.status==='awaiting_verification'){
           awaitingCount++;
-          const li=coachCard(email,meta+' · Email not verified',[]);
+          const li=coachCard(email,meta+' · Email not verified',[
+            {label:'Manually verify identity',run:()=>manuallyVerifyRequest(request)}
+          ]);
           applicantDetails(d,li,null);awaiting.appendChild(li);
         }else if(d.status==='denied'){
           deniedCount++;
@@ -1357,8 +1415,9 @@
       $('cloud-pending-coach-count').textContent=String(coachCount);
       $('cloud-awaiting-verification-count').textContent=String(awaitingCount);
       $('cloud-pending-count').textContent=String(pendingCount);
-      $('cloud-pending-badge').textContent=String(pendingCount);
-      $('cloud-pending-badge').style.display=pendingCount?'inline-block':'none';
+      $('cloud-pending-badge').textContent=String(pendingCount+awaitingCount);
+      $('cloud-pending-badge').style.display=pendingCount+awaitingCount?'inline-block':'none';
+      if(awaitingCount)$('cloud-awaiting-verification-details').open=true;
 
       const lastInvited=invitePlayer.value;
       playerOptions(invitePlayer,lastInvited);
@@ -1397,6 +1456,7 @@
         accessBadge.className='dz-account-badge'+(d.active?'':' dz-account-disabled');
         accessBadge.textContent=statusText;
         badgeRow.append(roleBadge,accessBadge);
+        if(d.manualVerifiedUid){const badge=document.createElement('span');badge.className='dz-account-badge';badge.textContent='Manually verified identity';badgeRow.append(badge);}
         li.querySelector('.dz-coach-detail').append(badgeRow);
         const lastLogin=document.createElement('div');
         lastLogin.className='dz-account-last-login';

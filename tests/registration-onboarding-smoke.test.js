@@ -75,10 +75,18 @@ assert.match(rules,/request\.resource\.data\.status ==\s*\(request\.auth\.token\
 assert.match(rules,/resource\.data\.status == 'awaiting_verification'/);
 assert.match(rules,/request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasOnly\(\['status'\]\)/);
 assert.match(rules,/allow list: if isAdmin\(\)/);
-assert.match(rules,/allow get: if isAdmin\(\) \|\| \(verified\(\) && request\.auth\.uid == userId\)/);
+assert.match(rules,/allow get: if isAdmin\(\) \|\| \(signedIn\(\) && request\.auth\.uid == userId\)/);
 assert.match(rules,/allow update: if \(verified\(\)/);
 assert.match(rules,/request\.resource\.data\.status == 'pending'\)/);
 assert.match(rules,/request\.resource\.data\.reviewedBy == request\.auth\.token\.email/);
 assert.match(stage,/registration-policy\.js/);
 assert.match(workflow,/node tests\/registration-onboarding-smoke\.test\.js/);
 console.log('Role-aware registration, identity suggestions, admin approval boundaries and queue checks passed.');
+
+assert.match(cloud,/async function manuallyVerifyRequest/);
+assert.match(cloud,/next\.manualVerifiedUid=data\.uid/);
+assert.match(cloud,/async function requestVerification/);
+assert.match(rules,/data\.manualVerifiedUid == request\.auth\.uid/);
+assert.match(rules,/manualVerifiedAt == request\.time/);
+assert.match(rules,/verificationLastResult in \['requested','failed'\]/);
+console.log('Pre-verification registration, audited manual identity approval and request telemetry wiring passed.');
