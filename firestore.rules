@@ -296,6 +296,34 @@ service cloud.firestore {
       allow delete: if canWritePitching()
         && exists(/databases/$(database)/documents/players/$(playerId));
     }
+    // Current published workout only. No raw prompts or private screening data.
+    match /players/{playerId}/savedWorkouts/{workoutId} {
+      function playerExists() {
+        return exists(/databases/$(database)/documents/players/$(playerId));
+      }
+      function activePlayer() {
+        return playerExists() && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true;
+      }
+      function canEditWorkout() {
+        return playerExists() && (isAdmin() || (isPitchingCoach() && activePlayer()));
+      }
+      function validWorkout() {
+        let d = request.resource.data;
+        return workoutId == 'current' && canEditWorkout()
+          && d.keys().hasOnly(['version','location','target','estimated','body','revision','savedAt','savedBy'])
+          && d.keys().hasAll(['version','location','target','estimated','body','revision','savedAt','savedBy'])
+          && d.version == 1 && d.location in ['home','gym']
+          && d.target in [15,30,45] && d.estimated is int && d.estimated > 0 && d.estimated <= d.target
+          && d.body is string && d.body.size() > 0 && d.body.size() <= 20000
+          && d.revision is int && d.revision > 0
+          && d.savedAt == request.time && d.savedBy == request.auth.uid;
+      }
+      allow get: if workoutId == 'current' && (canEditWorkout() || (assignedParent(playerId) && activePlayer()));
+      allow list: if false;
+      allow create: if validWorkout() && request.resource.data.revision == 1;
+      allow update: if validWorkout() && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if workoutId == 'current' && canEditWorkout();
+    }
     // Per-player calendars and reusable day libraries. Admin access is checked
     // by the server for every read/write, independent of hidden UI controls.
     match /players/{playerId}/atHomePlans/{weekId} {
