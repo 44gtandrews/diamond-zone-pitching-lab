@@ -208,6 +208,94 @@ function addPrompts(value,items){
 function removePrompt(value,item){return String(value||'').split('\n').filter(s=>s.trim()!==item.prompt).join('\n');}
 function promptSelected(value,item){return String(value||'').split('\n').some(s=>s.trim()===item.prompt);}
 
+// Local, conservative coaching-language interpreter. No external AI or patient data transfer.
+// Normalize only known domain aliases; never invent a diagnosis or use unconstrained fuzzy matches.
+function normalizeCoachingText(value){
+ return String(value??'').toLowerCase().normalize('NFKC')
+  .replace(/[–—]/g,'-')
+  .replace(/\bscaps?\b|\bscapulae?\b|\bshoulder blades?\b|\bscapular?e\b/g,'scapular')
+  .replace(/\bscap(?:ular)?[ -]?stabil(?:ty|tiy)\b/g,'scapular stability')
+  .replace(/\bscapular instabil(?:ty|tiy)\b/g,'scapular instability')
+  .replace(/\b(?:tspine|t[ -]spine|thorasic|thorasic spine)\b/g,'thoracic spine')
+  .replace(/\b(?:rom|range of motion)\b/g,'mobility')
+  .replace(/\b(?:gird|glenohumeral internal rotation deficit)\b/g,'shoulder internal rotation mobility deficit')
+  .replace(/\b(?:lower|low|bottom) traps?\b/g,'lower trapezius')
+  .replace(/\b(?:middle|mid) traps?\b/g,'middle trapezius')
+  .replace(/\bglute med\b/g,'glute medius')
+  .replace(/\b(?:rotator cuff|r[ -]?cuff)\b/g,'rotator cuff')
+  .replace(/\b(?:med ball|medball|mb throw[s]?)\b/g,'medicine ball')
+  .replace(/\b(?:decel|decceleration)\b/g,'deceleration')
+  .replace(/\b(?:accel)\b/g,'acceleration');
+}
+// Keep restrictions out of positive goal recognition, but retain them for filtering.
+function splitCoachingClauses(value){
+ return normalizeCoachingText(value).split(/[\n;,]+|[.!?](?=\s|$)|\s+(?:but|however)\s+|\s+(?=(?:no|without|avoid|skip|not cleared for)\s+(?:any\s+)?(?:overhead|bands?|j[\s-]*bands?|jump\w*|plyo\w*|hops?|medicine ball|med ball))|\s+and\s+(?=(?:left |right |weak |poor |limited |tight )?(?:hips?\b|shoulders?\b|scapular\b|thoracic\b|ankles?\b|knees?\b|core\b|legs?\b|elbow\b|forearm\b|serratus\b|lower trapezius\b|middle trapezius\b))/)
+ .map(v=>v.trim()).filter(Boolean);
+}
+const limitationClause=/^(?:please\s+)?(?:no\b(?!\s+(?:pain|soreness)\b)|without\b|avoid\b|skip\b|do not\b|don't\b|cannot\b|can't\b|not cleared\b|not allowed\b|contraindicated\b|restrictions?\s*:)/;
+const resolvedClause=/\b(?:no (?:issues?|problems?|deficits?|limitations?|weakness) (?:with|in)|(?:normal|adequate|good|full) (?:hip |shoulder |scapular |thoracic |ankle )?(?:mobility|strength|stability)|(?:resolved|not a concern|no longer an issue))\b/;
+function interpretCoachingText(value){
+ const all=splitCoachingClauses(value);
+ const clauses=all.filter(c=>!limitationClause.test(c)&&!resolvedClause.test(c));
+ const text=clauses.join('\n'),goals=[],suppressed=new Set();
+ const add=(key,broad,clause)=>{
+  if(broad)suppressed.add(broad);
+  let existing=goals.find(g=>g.key===key);
+  if(!existing){existing={key,sides:[]};goals.push(existing);}
+  const sides=[...clause.matchAll(/\b(left|right)\b/g)].map(m=>m[1]);
+  for(const side of sides)if(!existing.sides.includes(side))existing.sides.push(side);
+ };
+ for(const c of clauses){
+  const shoulder=/\b(?:shoulder|rotator cuff|throwing arm|glenohumeral)\b/.test(c);
+  const hip=/\b(?:hips?|groin|femoral)\b/.test(c);
+  const strength=/\b(?:weak(?:ness)?|strength(?:en(?:ing)?)?|force|underpowered|fatigues?|resist(?:ance|ed)?)\b/.test(c);
+  const mobility=/\b(?:mobility|tight(?:ness)?|stiff(?:ness)?|limited|restriction|restricted|range|inflexible|lacks? range)\b/.test(c)||/\b(?:cannot|can't|difficulty)\s+(?:rotate|reach|extend|flex)\b/.test(c);
+  const ir=/\b(?:ir|internal rotation|inward rotation)\b/.test(c);
+  const er=/\b(?:er|external rotation|outward rotation)\b/.test(c);
+  if(/\b(?:scapular|scap)\b/.test(c)&&/\b(?:instabil\w*|stabil\w*|dyskines\w*|wing\w*|control|weak\w*|coordination|rhythm|mechanics|protract\w*|upward rotation|poor)\b/.test(c))add('wallAngel','shoulder',c);
+  if(/\bserratus(?: anterior)?\b/.test(c))add('wallAngel','shoulder',c);
+  if(/\blower trapezius\b|\blower trap\b|\bprone y\b/.test(c))add('trapY','shoulder',c);
+  if(/\bmiddle trapezius\b|\bmiddle trap\b|\brhomboids?\b|\brear delts?\b|\bscapular retraction\b|\bprone t\b/.test(c))add('trapT','shoulder',c);
+  if(/\bscaption\b|\bsupraspinatus\b/.test(c)&&!mobility)add('scaption','shoulder',c);
+  if(/\binfraspinatus\b|\bteres minor\b/.test(c)&&!mobility)add('erStrength','shoulder',c);
+  if(/\bsubscapularis\b/.test(c)&&!mobility)add('irStrength','shoulder',c);
+  if(/\b(?:er\s*\/\s*ir|external.to.internal rotation)\b/.test(c)&&/\b(?:ratio|balance|imbalance)\b/.test(c))add('erBalance','shoulder',c);
+  else if(!/\bj[\s-]*bands?\b|jaeger|elevated/.test(c)){
+   if(hip&&!shoulder){
+    if(ir&&(!strength||mobility))add('hipIR','hip',c);
+    if(er&&(!strength||mobility))add('hipER','hip',c);
+    if((ir||er)&&strength&&!mobility)add('hipStrength','hip',c);
+   }else if(shoulder||(!hip&&(ir||er))){
+    if(ir&&(!strength||mobility))add('shoulderIR','shoulder',c);
+    if(er&&(!strength||mobility))add('shoulderER','shoulder',c);
+    if(ir&&strength&&!mobility)add('irStrength','shoulder',c);
+    if(er&&strength&&!mobility)add('erStrength','shoulder',c);
+   }
+  }
+  if(shoulder&&/\b(?:flexion|overhead reach|reach overhead|raise (?:his|her|the) arm)\b/.test(c)&&!strength)add('shoulderFlex','shoulder',c);
+  if(hip&&/\b(?:extension|hip flexor tightness|tight hip flexors?)\b/.test(c)&&!strength)add('hipExtension','hip',c);
+  if(hip&&/\bflexion\b/.test(c)&&!strength)add('hipFlexion','hip',c);
+  if(/\b(?:thoracic|upper back|trunk)\b/.test(c)){
+   if(/\b(?:rotation|rotate|turning)\b/.test(c)&&!strength)add('trunkRotation','spine',c);
+   if(/\bextension\b/.test(c)&&!strength)add('trunkExtension','spine',c);
+   if(/\b(?:side bend|lateral flexion|side bending)\b/.test(c))add('trunkLateral','spine',c);
+  }
+  if(/\belbow\b/.test(c)&&/\b(?:extension|straighten|straightening)\b/.test(c)&&!strength)add('elbowExt','forearm',c);
+  if(/\bpronation\b|\bturn(?:ing)? (?:his |her |the )?palm down\b/.test(c)&&!strength)add('pronation','forearm',c);
+  if(/\bsupination\b|\bturn(?:ing)? (?:his |her |the )?palm up\b/.test(c)&&!strength)add('supination','forearm',c);
+  if(/\b(?:gluteus medius|glute medius|hip abductors?|pelvic stability|hip stability|pelvic drop)\b/.test(c))add('hipStrength','hip',c);
+  if(/\b(?:single[- ]leg balance|knee valgus|knees? caves? in|knees? collapsing in|single[- ]leg stability)\b/.test(c))add('unilateralStrength','legs',c);
+  if(/\b(?:anti[- ]extension|rib flare|trunk stability|lumbo[- ]pelvic control|lumbopelvic stability|brace|bracing)\b/.test(c))add('core',null,c);
+  if(/\b(?:resist rotation|resisting rotation|anti[- ]rotation|rotational stability)\b/.test(c))add('coreAntiRotation','core',c);
+  if(/\b(?:braking|deceleration|landing mechanics|poor landing|stick the landing)\b/.test(c))add('landing','power',c);
+  if(/\b(?:first step quickness|first[- ]step speed|change of direction|acceleration|agility)\b/.test(c))add('agility','power',c);
+  if(/\b(?:rotational explosiveness|explosive rotation|hip[- ]shoulder separation|rotational speed)\b/.test(c))add('rotationalPower','power',c);
+  if(/\b(?:dorsiflexion|ankle mobility|tight calves|ankle stiffness)\b/.test(c))add('ankleMobility','ankle',c);
+  if(/\b(?:foot stability|arch control|foot tripod|flat feet|foot intrinsic)\b/.test(c))add('footControl','ankle',c);
+ }
+ return {text,goals,suppressed:[...suppressed],restrictions:all.filter(c=>limitationClause.test(c)).join('\n')};
+}
+
 function buildPlan(prompt,location='home',duration=30,variation=0){
  const input=String(prompt??'').trim().slice(0,2000).toLowerCase();
  if(!['home','gym'].includes(location)||![15,30,45].includes(Number(duration)))throw Error('Choose a valid workout setting and duration.');
@@ -221,13 +309,20 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
   const side=line.trim().slice(v[1].length).match(/^\s*\((left|right)(?: throwing arm)?\)$/)?.[1];
   if(side){sideMap[key]||=new Set();sideMap[key].add(side);}
  }
- const matches=re=>re.test(manual.join('\n'));
+ const exactKeys=new Set(keys);
+ const interpretation=interpretCoachingText(manual.join('\n'));
+ const manualText=interpretation.text;
+ const restrictionText=interpretation.restrictions;
+ const matches=re=>re.test(manualText);
  const wantsJBand=matches(/\bj[\s-]*bands?\b|jaeger\s+bands?/);
- const excludesJBand=matches(/\b(?:no|without|avoid|skip)\s+(?:j[\s-]*bands?|jaeger\s+bands?)/);
+ const excludesJBand=/\b(?:no|without|avoid|skip|do not use|don't use)\s+(?:j[\s-]*bands?|jaeger\s+bands?)/.test(input);
  const preferJBand=wantsJBand&&!excludesJBand;
- const manualText=manual.join('\n');
+
  // Home already allows resistance bands. Do not assume bands when explicitly excluded.
- const excludesBands=excludesJBand||/\b(?:no|without|avoid|skip)\s+(?:resistance\s+)?bands?\b/.test(manualText);
+ const excludesBands=/\b(?:no|without|avoid|skip|do not use|don't use)\s+(?:resistance\s+)?bands?\b/.test(input);
+ const excludesJump=/\b(?:no|without|avoid|skip|not cleared for|do not do|don't do)\s+(?:any\s+)?(?:jump\w*|plyo\w*|hops?)\b/.test(input);
+ const excludesOverhead=/\b(?:no|without|avoid|skip|not cleared for|do not do|don't do)\s+(?:any\s+)?overhead\b/.test(input);
+ const excludesMedicine=/\b(?:no|without|avoid|skip|not cleared for|do not use|don't use)\s+(?:medicine|med[ -]?)\s*ball/.test(input);
  const bandCare=/\barm care\b|band(?:ed)?\s+(?:warm[ -]?up|routine)/.test(manualText);
  const focusedBandGoals=['erStrength','erBalance','irStrength','trapT'];
  const biceps=matches(/\bbicep[s]?\b|bicipital|long head|lhbt/);
@@ -241,7 +336,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  if(matches(/grip|hand strength/))keys.push('grip');
  if(matches(/\bcore\b|trunk control|abdom/))keys.push('core');
  // A specific J-Band request selects matching band options, not a whole routine.
- if(!excludesBands&&(preferJBand||location==='home'||bandCare)){
+ if(!excludesBands&&!excludesJBand&&(preferJBand||location==='home'||bandCare)){
   const text=manualText;
   const elevated=/elevated|90\s*\/\s*90|90\s*degree/.test(text);
   if(elevated&&(preferJBand||/strength|strengthen|resist/.test(text))&&/internal rotation|\bir\b/.test(text)&&(!/\bhip\b|\bhips\b/.test(text)||/shoulder|rotator cuff/.test(text)||preferJBand))keys.push('jBandElevatedIR');
@@ -280,6 +375,22 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  else if(matches(/foot control|foot strength|toe yoga|balance.*foot/))addKey('footControl');
  else if(matches(/\bankles?\b|\bfeet\b|calves/))addKey('ankle');
  // Recognize explicitly named expanded drills without treating them as a mandatory unrelated goal.
+ // Specific semantic goals supersede generic matches, but exact screening selections stay intact.
+ for(const broad of interpretation.suppressed)if(!exactKeys.has(broad)){
+  for(let index=keys.indexOf(broad);index!==-1;index=keys.indexOf(broad))keys.splice(index,1);
+ }
+ for(const goal of interpretation.goals){
+  // Biceps/tendon symptom prompts keep their existing conservative priority.
+  if(biceps&&['erStrength','irStrength','shoulderIR','shoulderER','scaption'].includes(goal.key))continue;
+  addKey(goal.key);
+  for(const side of goal.sides){sideMap[goal.key]||=new Set();sideMap[goal.key].add(side);}
+ }
+ // Hip rotation is not shoulder rotation, even when IR/ER shorthand is present.
+ if(/\bhips?\b|\bgroin\b/.test(manualText)&&!/\bshoulder\b|\brotator cuff\b|\bthrowing arm\b/.test(manualText)){
+  for(const k of ['irStrength','erStrength','shoulderIR','shoulderER','shoulder'])if(!exactKeys.has(k)&&!interpretation.goals.some(g=>g.key===k)){
+   for(let index=keys.indexOf(k);index!==-1;index=keys.indexOf(k))keys.splice(index,1);
+  }
+ }
  const named=EXPANDED_BANK.filter(e=>manualText.includes(e.name.toLowerCase()));
  for(const e of named)if(!e.keys.some(k=>keys.includes(k)))addKey(e.keys[0]);
  // Avoid adding unrequested generic exercises when the library cannot interpret the prompt.
@@ -290,8 +401,16 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  if(keys.includes('biceps'))keys.splice(0,0,keys.splice(keys.indexOf('biceps'),1)[0]);
  let budget=target-(target===15?2:4), used=0;
  const chosen=Object.fromEntries(keys.map(k=>[k,[]]));const usedNames=new Set();
- const advancedAllowed=/\badvanced\b|\bcleared for (?:heavy|loaded|explosive|jumping|medicine ball|plyometric|throwing)/.test(manualText);
- const eligible=e=>(location==='gym'||e.home)&&(!excludesBands||e.code!=='R')&&(!e.advanced||advancedAllowed||named.includes(e))&&(!/medicine ball|med[ -]?ball/.test(manualText)||!e.keys.includes('rotationalPower')||e.code==='P');
+ const advancedAllowed=/\badvanced\b|\bcleared for (?:heavy|loaded|explosive|jumping|medicine ball|plyometric|throwing)/.test(manualText)&&!/\b(?:not cleared|no advanced)\b/.test(input);
+ const allowedName=(name,code='')=>{
+  const n=name.toLowerCase(),band=/\b(?:band(?:ed|s)?|mini-band|j-band)\b/.test(n);
+  if((excludesBands&&(code==='R'||band))||(excludesJBand&&n.includes('j-band')))return false;
+  if(excludesJump&&/\b(?:jump\w*|hop\w*|bound\w*|pogo\w*|step-off landing|skater jump)\b/.test(n))return false;
+  if(excludesOverhead&&/\b(?:overhead|elevated|wall slide|wall-assisted shoulder flexion|wall walk|wall y|prone y|band y|cable y|supine shoulder flexion|dumbbell dead bug pullover|90\/90 active shoulder)\b/.test(n))return false;
+  if(excludesMedicine&&(code==='P'||n.includes('medicine ball')))return false;
+  return true;
+ };
+ const eligible=e=>(location==='gym'||e.home)&&allowedName(e.name,e.code)&&(!e.advanced||advancedAllowed||named.includes(e))&&(!/medicine ball|med[ -]?ball/.test(manualText)||!e.keys.includes('rotationalPower')||e.code==='P');
  // Specific names rank first; otherwise rotate within the applicable movement family.
  const candidatePools={};
  for(const k of [...new Set(keys)]){
@@ -313,11 +432,11 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
    const e=candidatePools[k][i];if(!e||used+e.minutes>budget)continue;
    if(chosen[k].length>=4)continue;
    let item=adapt(e);
-   const variant=excludesBands?null:jBandAlternative(k,item.name);
+   const variant=excludesBands||excludesJBand?null:jBandAlternative(k,item.name);
    // Prefer cable/dumbbell defaults in a gym; use bands for focused home strength goals
    // or when the coach specifically requests band-based arm care.
    if(variant&&(preferJBand||bandCare||(location==='home'&&focusedBandGoals.includes(k))))item=adapt(variant);
-   if(used+item.minutes>budget)continue;
+   if(!allowedName(item.name,e.code)||used+item.minutes>budget)continue;
    // Shared drills may cover multiple selected findings; don't prescribe duplicate sets.
    if(usedNames.has(item.name))continue;
    if(sideMap[k]?.size===1)item.cue+=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';
@@ -332,7 +451,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
 function formatPlan(p){
  return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
-const api={allowedRole,buildPlan,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+const api={allowedRole,buildPlan,interpretCoachingText,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
@@ -403,7 +522,7 @@ form.addEventListener('submit',e=>{
   const requestKey=[prompt.value.trim(),loc,duration.value].join('|');
   workoutVariation=requestKey===lastWorkoutKey?workoutVariation+1:0;lastWorkoutKey=requestKey;
   const next=buildPlan(prompt.value,loc,Number(duration.value),workoutVariation);
-  if(next.unmatched){status.textContent='No matching exercise category in the built-in library. Specify a body region or training goal.';return;}
+  if(next.unmatched){status.textContent='No matching training goal was recognized. Try describing the body region, movement or weakness, such as scapular control, limited hip rotation, or single-leg strength.';return;}
   if(next.unavailable){status.textContent='No exercises fit the requested goal, equipment and readiness constraints. Revise the prompt or equipment selection.';return;}
   plan=next;render(next);status.textContent='Workout generated. Review before assigning.';
  }catch(err){status.textContent='Unable to generate a workout: '+err.message;}

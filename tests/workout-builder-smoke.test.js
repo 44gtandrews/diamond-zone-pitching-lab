@@ -128,3 +128,46 @@ assert.notDeepEqual(v0,v1);
 assert.ok(flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','gym',30)).some(e=>/Medicine ball/.test(e.name)));
 assert.ok(!flat(w.buildPlan('medicine ball rotational power cleared for medicine ball','home',30)).some(e=>/Medicine ball/.test(e.name)));
 console.log('Expanded exercise library checks passed: unique names, equipment, advanced gating, goal mapping, duration and regenerated variety.');
+
+const goalKeys=(p,loc='home')=>w.buildPlan(p,loc,30).groups.map(g=>g.key);
+for(const [phrase,key] of [
+ ['scap instability','wallAngel'],
+ ['scapular winging','wallAngel'],
+ ['Poor shoulder blade control','wallAngel'],
+ ['weak serratus anterior','wallAngel'],
+ ['low trap weakness','trapY'],
+ ['weak mid traps','trapT'],
+ ['weak infraspinatus','erStrength'],
+ ['poor hip IR','hipIR'],
+ ['limited right hip ER ROM','hipER'],
+ ['GIRD','shoulderIR'],
+ ['weak ER','erStrength'],
+ ['poor Tspine rotation','trunkRotation'],
+ ['elbow cannot straighten fully','elbowExt'],
+ ['limited supination','supination'],
+ ['pelvic drop on single-leg stance','hipStrength'],
+ ['knees collapsing in','unilateralStrength'],
+ ['poor rotational stability','coreAntiRotation'],
+ ['rotational explosiveness','rotationalPower'],
+ ['needs decel work','landing'],
+ ['tight calves','ankleMobility'],
+ ['poor foot stability','footControl']
+]){
+ for(const loc of ['home','gym']){
+  const p=w.buildPlan(phrase,loc,30);
+  assert.ok(!p.unmatched&&p.groups.some(g=>g.key===key),phrase+' should match '+key+' in '+loc+'; got '+p.groups.map(g=>g.key));
+ }
+}
+const multi=w.buildPlan('scap instability, weak right ER, limited left hip IR, poor t-spine rotation','home',45);
+for(const key of ['wallAngel','erStrength','hipIR','trunkRotation'])assert.ok(multi.groups.some(g=>g.key===key),key+' in combined text');
+assert.ok(multi.groups.find(g=>g.key==='hipIR').exercises.some(e=>e.cue.includes('left side')));
+assert.ok(!goalKeys('limited hip IR').some(k=>['irStrength','shoulderIR','shoulder'].includes(k)));
+assert.ok(!goalKeys('scap instability').includes('shoulder'));
+assert.equal(w.buildPlan('no issues with scapular stability','home',30).unmatched,true);
+assert.equal(w.buildPlan('avoid jumping','home',30).unmatched,true);
+assert.ok(!flat(w.buildPlan('weak legs and power, no jumping','home',30)).some(e=>/jump|hop|bound|pogo/i.test(e.name)));
+assert.ok(!flat(w.buildPlan('scap instability, no overhead work','home',30)).some(e=>/wall slide|overhead|elevated/i.test(e.name)));
+assert.ok(!flat(w.buildPlan('weak ER, no bands','home',30)).some(e=>/band/i.test(e.name)));
+assert.ok(goalKeys('weak legs, no issues with scapular stability').includes('legs'));
+assert.ok(!goalKeys('weak legs, no issues with scapular stability').includes('wallAngel'));
+console.log('Free-text coaching language: shorthand, focused goals, mixed observations, sides, common restrictions and both settings passed.');
