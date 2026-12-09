@@ -203,3 +203,44 @@ assert.ok(w.buildPlan('History of shoulder pain, no overhead work, needs scapula
 assert.ok(!flat(w.buildPlan('History of shoulder pain, no overhead work, needs scapular strength','home',30)).some(e=>/wall slide|prone y|overhead|elevated/i.test(e.name)));
 assert.ok(!flat(w.buildPlan('Current biceps tendinitis, no direct biceps loading, scapular strength','home',30)).some(e=>/biceps? isometric|biceps? curl|hammer curl/i.test(e.name)));
 console.log('History-aware selection: prior injury vs current symptoms vs goals, scapular coverage, duration, and constraints passed.');
+
+const painPrompt='Improve grip strength\nImprove middle trapezius strength\nImprove shoulder internal rotation strength\nImprove lateral raise strength\nImprove scaption strength\n\nhistory of long head bicep tendonitis. pain when doing lateral raise strength test. include bicep tendonitis treatment for workout plan';
+for(const location of ['home','gym']){
+ for(const duration of [15,30,45]){
+  for(const variation of [0,1,5]){
+   const p=w.buildPlan(painPrompt,location,duration,variation);
+   assert.ok(p.groups.some(g=>g.key==='biceps'));
+   assert.ok(flat(p).every(e=>!/lateral raise/i.test(e.name)),location+' '+duration+' '+variation+' must not prescribe a provoking lateral raise');
+   assert.ok(p.movementAdjustments.some(a=>a.id==='lateral'));
+   assert.ok(p.estimated<=duration);
+   if(duration>=30){
+    const g=p.groups.find(g=>g.key==='lateral');
+    assert.ok(g&&g.exercises.length===1);
+    assert.equal(g.exercises[0].name,'Shoulder abduction isometric');
+    assert.match(g.exercises[0].cue,/already known to be symptom-free/);
+    assert.match(g.exercises[0].cue,/away from the painful test position/);
+    for(const k of ['gripStrength','trapT','irStrength','scaption'])assert.ok(p.groups.some(g=>g.key===k),k+' remains');
+    assert.match(w.formatPlan(p),/Provoking exercise withheld/);
+   }
+  }
+ }
+}
+const hardAbduction=w.buildPlan('Improve lateral raise strength\nPain with shoulder abduction isometric, improve grip strength','home',30);
+assert.ok(!flat(hardAbduction).some(e=>/lateral raise|shoulder abduction isometric/i.test(e.name)));
+assert.ok(hardAbduction.movementAdjustments.some(a=>a.id==='lateral'&&a.action==='goal deferred'));
+assert.ok(w.buildPlan('Improve lateral raise strength\nNo lateral raises','home',30).unavailable);
+assert.ok(flat(w.buildPlan('Improve lateral raise strength\nHistory of pain during lateral raises','home',30)).some(e=>/lateral raise/i.test(e.name)));
+assert.ok(flat(w.buildPlan('Improve lateral raise strength\nNo pain during lateral raises','home',30)).some(e=>/lateral raise/i.test(e.name)));
+const painfulER=w.buildPlan('Improve shoulder external rotation strength\nPain during ER, weak legs','home',30);
+assert.ok(!flat(painfulER).some(e=>/external rotation|band er|side-lying er/i.test(e.name)));
+assert.ok(painfulER.groups.some(g=>g.key==='legs'));
+assert.ok(painfulER.movementAdjustments.some(a=>a.id==='er'));
+const painfulScaption=w.buildPlan('Improve scaption strength\nImprove lateral raise strength\nScaption hurts','gym',30);
+assert.ok(!flat(painfulScaption).some(e=>/scaption/i.test(e.name)));
+assert.ok(painfulScaption.groups.some(g=>g.key==='lateral'));
+assert.ok(painfulScaption.movementAdjustments.some(a=>a.id==='scaption'&&a.action==='goal deferred'));
+assert.ok(!flat(w.buildPlan('weak legs, pain while squatting','gym',30)).some(e=>/squat|sit-to-stand|wall sit/i.test(e.name)));
+assert.ok(!flat(w.buildPlan('scapular strength, pain with push-ups','home',30)).some(e=>/push[- ]?up/i.test(e.name)));
+assert.ok(!flat(w.buildPlan('biceps tendonitis, pain with biceps curls, needs scapular strength','home',30)).some(e=>/biceps? (?:curl|isometric)|hammer curl/i.test(e.name)));
+assert.ok(w.buildPlan('weak legs, pain when doing a weird drill','home',30).context.unknownProvocation);
+console.log('Movement-specific symptom filtering, explicit restrictions, conditional low-angle alternative, deferred goals, historical/negated symptoms and duration tests passed.');
