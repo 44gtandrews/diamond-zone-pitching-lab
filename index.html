@@ -2183,6 +2183,7 @@
   .dz-screening-score{display:block;width:100%;padding:8px 5px;border:1px solid #44616B;border-radius:3px;color:#EEF7F8;background:#20343D;font:700 12px Inter,sans-serif;color-scheme:dark}
   .dz-screening-score[data-score="2"],.dz-screening-legend [data-score="2"],[data-total="pass"]{background:#154D39;color:#B8F7CC}
   .dz-screening-score[data-score="1"],.dz-screening-legend [data-score="1"],[data-total="limited"]{background:#59451A;color:#FFE6A1}
+  [data-total="below"]{background:#623B20;color:#FFD0A1}
   .dz-screening-score[data-score="0"],.dz-screening-legend [data-score="0"],[data-total="fail"]{background:#59272A;color:#FFD0D0}
   .dz-screening-score[data-score="P"],.dz-screening-legend [data-score="P"],[data-total="pain"]{background:#592744;color:#FFD2EF}
   .dz-screening-legend [data-score="blank"],[data-total="partial"]{background:#20343D;color:#C5D6DC}
@@ -2518,9 +2519,10 @@
           <div class="dz-scouting-key-heading"><h2 id="dz-mobility-legend-heading">Mobility Screening</h2><span class="dz-scouting-age-label">PRIVATE STAFF VIEW</span></div>
           <p>Latest saved standardized assessment by date. All standardized assessments are shown on the current 60-point scale (46 mobility + 14 strength). Older compatible tests are converted for display, with original records retained. Gray indicates incomplete testing or no comparable reference; pre-screen flags remain separate.</p>
           <div class="dz-week-legend-list">
-            <div><span class="dz-mobility-legend-chip" data-total="pass">Full</span> All tests scored 2</div>
-            <div><span class="dz-mobility-legend-chip" data-total="limited">Mixed</span> Complete, at least half the points</div>
-            <div><span class="dz-mobility-legend-chip" data-total="fail">Low</span> Complete, under half the points</div>
+            <div><span class="dz-mobility-legend-chip" data-total="pass">90–100%</span> Meeting nearly all targets</div>
+            <div><span class="dz-mobility-legend-chip" data-total="limited">80–&lt;90%</span> Needs development</div>
+            <div><span class="dz-mobility-legend-chip" data-total="below">70–&lt;80%</span> Below target</div>
+            <div><span class="dz-mobility-legend-chip" data-total="fail">&lt;70%</span> Priority review</div>
             <div><span class="dz-mobility-legend-chip" data-total="partial">Partial</span> Missing or unscored tests</div>
             <div><span class="dz-mobility-legend-chip" data-total="pain">Pain</span> Pain flagged; review before testing</div>
           </div>
@@ -2904,6 +2906,7 @@
           <span data-score="2">2 · Pass</span><span data-score="1">1 · Limited</span><span data-score="0">0 · Fail</span><span data-score="P">P · Pain / stop test</span><span data-score="blank">— Not tested</span>
         </div>
         <p class="dz-screening-help">L/R = left/right. Current screening uses throwing-arm upper-limb tests, bilateral trunk and hip tests; non-throwing strength is optional. Enter degrees (up to two decimal places; prior knee-to-wall tests use cm) to suggest a score; you can override it or score manually. Movement quality tests remain manual. Movement totals update automatically; blank and pain scores are not failures. Assessment adds six throwing-arm strength grades and ER/IR balance (14 points). Choose a saved screening above to open it. Administrators can correct older assessments in their original format; the comparison view uses compatible saved readings in the current layout and is read-only. Missing measurements and unknown handedness remain ungraded. Pre-screen answers are not scored. Review pre-screen flags before testing. This coaching screen is not a validated injury-risk score.</p>
+        <p class="dz-screening-help">Composite totals: green ≥90%, yellow 80–&lt;90%, orange 70–&lt;80%, red &lt;70%; incomplete gray; pain flagged separately. These are internal coaching targets, not injury-risk or clearance criteria. Individual test grades remain unchanged.</p>
         <p class="dz-screening-help">Strength coaching colors: green ≥90% of initial same-exercise reading; yellow 80–&lt;90%; red &lt;80%; gray no reading or reference. ER/IR: green ≥60%, yellow 50–&lt;60%, red &lt;50%. The first full assessment establishes each measured exercise baseline; if unavailable, the first Workload reading does. These are provisional monitoring bands, not age norms or injury-risk thresholds. Use identical setup and test conditions.</p>
         <p class="dz-screening-help">Tap the i icon beside a test for setup instructions and provisional scoring targets. These are not injury-risk or return-to-play cutoffs; use clinical guidance when appropriate.</p>
         <p id="dz-screening-status" role="status" aria-live="polite"></p>

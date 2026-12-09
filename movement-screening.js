@@ -276,6 +276,14 @@ function blank(date,id=TEMPLATE_ID,hand=''){
   ...(hasGrip(id)?{grip:[null,null],gripUnit:id===NEW_ID?'lbf':'',throwingHand:normalizeHand(hand)}:{}),
   ...(id===NEW_ID?{strengthReference:',,,,,'}:{})};
 }
+// Composite display bands are coaching targets, not clinical norms. Never round
+// percentages before classifying, never treat incomplete tests as zero or clear pain.
+function compositeBand(t){
+ if(t?.pain)return 'pain';
+ if(!t?.complete||!Number.isFinite(t.points)||!Number.isFinite(t.max)||t.max<=0||t.points<0||t.points>t.max)return 'partial';
+ const pct=t.points/t.max;
+ return pct>=.9?'pass':pct>=.8?'limited':pct>=.7?'below':'fail';
+}
 function totals(scores,start,count){
  const selected=scores.slice(start,start+count);
  const numeric=selected.filter(v=>v===0||v===1||v===2);
@@ -351,7 +359,7 @@ function screeningPayload(col,email,timestamp){
     ...(col.templateId===NEW_ID?{strengthReference:col.strengthReference}:{}),
     updatedBy:email.toLowerCase(),updatedAt:timestamp};
 }
-const api={historyKey,hydrateScreening,screeningLibrary,libraryGroups,screeningPayload,instructionFor,hasScreenFlag,strengthRecommendations,initialReference,baselineReport,projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
+const api={compositeBand,historyKey,hydrateScreening,screeningLibrary,libraryGroups,screeningPayload,instructionFor,hasScreenFlag,strengthRecommendations,initialReference,baselineReport,projectHistoryRecord,unifiedHistory,STRENGTH_KEYS,STRENGTH_MAX,forceFor,referenceFor,encodeReference,decodeReference,forceGrade,balanceGrade,strengthReport,assessmentTotal,NEW_ID,NEW_GROUPS,NEW_COUNT,NEW_SLOTS,hasGrip,effectiveHand,CURRENT_ID,CURRENT_GROUPS,CURRENT_COUNT,CURRENT_STRENGTH,CURRENT_SLOTS,isStandard,templateGroups,scoreCount,normalizeHand,validGrip,encodeMeasurements,decodeMeasurements,measurementRubric,MEASUREMENT_SLOTS,validMeasurement,validMeasurements,suggestedScore,scoreAfterMeasurement,guideFor,TEMPLATE_ID,GROUPS,ROW_COUNT,STANDARD_ID,STANDARD_GROUPS,STANDARD_COUNT,PRE_SCREEN,STRENGTH,FORCE_UNITS,documentId,validPreScreen,validForce,validStrength,allowedRole,validScore,validDate,validTitle,validScores,blank,totals,validRecord};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof window==='undefined'||typeof document==='undefined')return;
 window.DZ_MOVEMENT_SCREENING=api;
@@ -422,7 +430,7 @@ function paintTotal(el,t,gradedOnly=false){
  const main=node('strong','dz-screening-total-points',!t.scored&&!t.pain?'—':t.points+' / '+(gradedOnly&&!t.complete?2*t.scored:t.max));
  const detail=node('span','dz-screening-total-detail',t.complete?'All '+t.count+' scored':t.scored+'/'+t.count+' scored'+(t.pain?' · '+t.pain+' pain':''));
  el.replaceChildren(main,detail);
- el.dataset.total=t.pain?'pain':!t.complete?'partial':t.points===t.max?'pass':t.points>=t.max/2?'limited':'fail';
+ el.dataset.total=compositeBand(t);
  el.title=t.complete?'All tests scored':'Incomplete: blank and pain tests are not counted as failures';
 }
 function newAssessment(date){const col=blank(date,NEW_ID,state.hand);col.strengthReference=encodeReference(referenceFor(date,state.hand,state.history,state.workload));col.baselineReference=initialReference(date,state.hand,state.history,state.workload);return {...col,dirty:false,saving:false};}

@@ -296,3 +296,11 @@ assert.ok(html.includes('id="dz-screening-save-selected"'));
 assert.ok(script.includes('state.columns=screeningLibrary(history,state.hand,state.workload,admin())'));
 assert.ok(script.includes('if(comparing||cell.col.projectedFrom)'));
 console.log('Screening library: stable original document identity, admin native historical editor, date/title search, revision and preserved measurements.');
+
+for(const [points,max,expected] of [[60,60,'pass'],[58,60,'pass'],[54,60,'pass'],[53,60,'limited'],[48,60,'limited'],[47,60,'below'],[42,60,'below'],[41,60,'fail'],[30,60,'fail'],[13,14,'pass'],[12,14,'limited'],[11,14,'below'],[9,14,'fail']])assert.equal(m.compositeBand({points,max,complete:true,pain:0}),expected);
+assert.equal(m.compositeBand({points:58,max:60,complete:false,pain:0}),'partial');
+assert.equal(m.compositeBand({points:58,max:60,complete:false,pain:1}),'pain');
+assert.equal(m.compositeBand({points:0,max:0,complete:true,pain:0}),'partial');
+assert.equal(m.forceGrade(89,100).score,1);
+assert.ok(html.includes('data-total="below"'));
+console.log('Composite score colors: exact thresholds, incomplete and pain precedence; individual grades unchanged.');
