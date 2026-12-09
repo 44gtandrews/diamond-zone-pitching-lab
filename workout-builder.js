@@ -248,13 +248,13 @@ function normalizeCoachingText(value){
 }
 // Keep restrictions out of positive goal recognition, but retain them for filtering.
 function splitCoachingClauses(value){
- return normalizeCoachingText(value).split(/[\n;,]+|[.!?](?=\s|$)|\s+(?:but|however)\s+|\s+(?:and\s+)?(?=(?:now\s+)?(?:needs?\b|wants?\b|focus on\b|goal\s*:|primary goal\b|currently\b|still has\b|still experiencing\b|currently experiencing\b|currently has\b))|\s+(?=(?:no|without|avoid|skip|not cleared for)\s+(?:any\s+)?(?:overhead|bands?|j[\s-]*bands?|jump\w*|plyo\w*|hops?|medicine ball|med ball))|\s+and\s+(?=(?:left |right |weak |poor |limited |tight )?(?:hips?\b|shoulders?\b|scapular\b|thoracic\b|ankles?\b|knees?\b|core\b|legs?\b|elbow\b|forearm\b|serratus\b|lower trapezius\b|middle trapezius\b))/)
+ return normalizeCoachingText(value).split(/[\n;,]+|[.!?](?=\s|$)|\s+(?:but|however)\s+|\s+(?:and\s+)?(?=(?:now\s+)?(?:needs?\b|wants?\b|focus on\b|include\b|goal\s*:|primary goal\b|currently\b|still has\b|still experiencing\b|currently experiencing\b|currently has\b))|\s+(?=(?:no|without|avoid|skip|not cleared for)\s+(?:any\s+)?(?:overhead|bands?|j[\s-]*bands?|jump\w*|plyo\w*|hops?|medicine ball|med ball))|\s+and\s+(?=(?:left |right |weak |poor |limited |tight )?(?:hips?\b|shoulders?\b|scapular\b|thoracic\b|ankles?\b|knees?\b|core\b|legs?\b|elbow\b|forearm\b|serratus\b|lower trapezius\b|middle trapezius\b))/)
  .map(v=>v.trim()).filter(Boolean);
 }
 const limitationClause=/^(?:please\s+)?(?:no\b(?!\s+(?:pain|soreness)\b)|without\b|avoid\b|skip\b|do not\b|don't\b|cannot\b|can't\b|not cleared\b|not allowed\b|contraindicated\b|restrictions?\s*:)/;
 const resolvedClause=/\b(?:no (?:issues?|problems?|deficits?|limitations?|weakness) (?:with|in)|(?:normal|adequate|good|full) (?:hip |shoulder |scapular |thoracic |ankle )?(?:mobility|strength|stability)|(?:resolved|not a concern|no longer an issue))\b/;
 const historyMarker=/\b(?:history of|hx(?: of)?|previous(?:ly)?|past|prior|former|used to have|had|recovered from|resolved|no longer (?:has|experiences|hurts))\b/;
-const injuryMarker=/\b(?:pain|tend(?:on)?(?:initis|onitis|inopathy)|tendon|injur\w*|soreness|surgery|strain|sprain|tear|impingement|dislocation|fracture|symptoms?|bicep[s]?)\b/;
+const injuryMarker=/\b(?:pain(?:ful|s)?|hurts?|hurting|discomfort|aggravat\w*|irritat\w*|provok\w*|sore|tend(?:on)?(?:initis|onitis|inopathy)|tendon|injur\w*|soreness|surgery|strain|sprain|tear|impingement|dislocation|fracture|symptoms?|bicep[s]?)\b/;
 const currentMarker=/\b(?:current(?:ly)?|ongoing|still (?:has|experienc\w*|hurts|painful)|recurr\w*|flare[ -]?up|aggravated|today|now hurts|now painful)\b/;
 const objectiveMarker=/\b(?:needs?|wants?|improve|develop|increase|build|strengthen|focus on|goal|priority|work on)\b/;
 function interpretCoachingText(value){
@@ -267,7 +267,7 @@ function interpretCoachingText(value){
   const historical=historyMarker.test(c)&&injuryMarker.test(c)&&!currentMarker.test(c);
   if(historical){history.push(c);continue;}
   if(resolvedClause.test(c)||/\bno (?:current )?(?:pain|soreness|symptoms)\b/.test(c))continue;
-  if(injuryMarker.test(c)&&(/\b(?:pain|tend(?:on)?(?:initis|onitis|inopathy)|injur\w*|soreness|surgery|strain|sprain|tear|impingement|dislocation|fracture|symptoms?)\b/.test(c)||currentMarker.test(c)))symptoms.push(c);
+  if(injuryMarker.test(c)&&(/\b(?:pain(?:ful|s)?|hurts?|hurting|discomfort|aggravat\w*|irritat\w*|provok\w*|sore|tend(?:on)?(?:initis|onitis|inopathy)|injur\w*|soreness|surgery|strain|sprain|tear|impingement|dislocation|fracture|symptoms?)\b/.test(c)||currentMarker.test(c)))symptoms.push(c);
   else if(objectiveMarker.test(c))objectives.push(c);
   clauses.push(c);
  }
@@ -331,6 +331,63 @@ function interpretCoachingText(value){
  return {text,goals,suppressed:[...suppressed],restrictions:restrictions.join('\n'),history,symptoms,objectives};
 }
 
+// Movement-level symptom rules. Match reported provocation, not simply an injury name.
+// A positive match is a reason to withhold the provoking movement, never medical clearance.
+// Known patterns only; an unrecognized painful movement is surfaced for manual review.
+const PROVOCATION_RULES=[
+ {id:'lateral',label:'Lateral raise / shoulder abduction',keys:['lateral'],mention:/\b(?:lateral[- ]raises?|side[- ]raises?|shoulder abduction|abduct(?:ion|ing) (?:the )?(?:arm|shoulder)|rais(?:e|ing) (?:the |his |her )?arms? (?:out )?to the side)\b/,block:/\b(?:lateral[- ]raises?|side[- ]raises?|shoulder abduction)\b/,alternative:'Shoulder abduction isometric'},
+ {id:'scaption',label:'Scaption',keys:['scaption'],mention:/\b(?:scaption|scapular plane raises?|thumb[- ]up raises?)\b/,block:/\b(?:scaption|scapular plane raise|thumb[- ]up raise)\b/},
+ {id:'overhead',label:'Overhead arm elevation',keys:['shoulderFlex'],mention:/\b(?:overhead (?:work|reach\w*|press\w*|movement\w*|loading|lifting|flexion|raises?)|reach(?:ing)? overhead|shoulder flexion|rais(?:e|ing) (?:the |his |her )?arms? overhead)\b/,block:/\b(?:overhead|elevated|wall slide|wall[- ]assisted shoulder flexion|wall walk|wall y|prone y|band y|cable y|supine shoulder flexion|shoulder flexion reach|pullover|90\/90 active shoulder)\b/},
+ {id:'ir',label:'Shoulder internal rotation',keys:['irStrength','shoulderIR','jBandElevatedIR'],mention:/\b(?:shoulder (?:internal rotation|ir)|internal rotation|\bir\b)\b/,block:/\b(?:internal rotation|shoulder ir|(?:band|cable) ir)\b/,shoulderRotation:true},
+ {id:'er',label:'Shoulder external rotation',keys:['erStrength','erBalance','shoulderER','jBandElevatedER'],mention:/\b(?:shoulder (?:external rotation|er)|external rotation|\ber\b)\b/,block:/\b(?:external rotation|shoulder er|(?:band|cable|side-lying) er)\b/,shoulderRotation:true},
+ {id:'curl',label:'Biceps curl / elbow-flexion loading',keys:['bicepsStrength'],mention:/\b(?:biceps? curls?|hammer curls?|curling|elbow flexion(?: loading)?|biceps? isometrics?)\b/,block:/\b(?:biceps? (?:curl|isometric)|hammer curl|eccentric biceps|elbow flexion)\b/},
+ {id:'pushup',label:'Push-up',keys:['chest'],mention:/\bpush[- ]?ups?\b/,block:/\bpush[- ]?up\b/},
+ {id:'press',label:'Chest / bench press',keys:['chest'],mention:/\b(?:bench press(?:ing)?|chest press(?:ing)?|floor press(?:ing)?)\b/,block:/\b(?:bench press|chest press|floor press)\b/},
+ {id:'row',label:'Rowing',keys:['trapT'],mention:/\b(?:rows?|rowing)\b/,block:/\brow(?:s|ing)?\b/},
+ {id:'squat',label:'Squat',keys:['squatStrength'],mention:/\b(?:squats?|squatting)\b/,block:/\b(?:squat\w*|sit-to-stand|wall sit)\b/},
+ {id:'lunge',label:'Lunge',keys:['sideLunge','unilateralStrength'],mention:/\b(?:lunges?|lunging|split squats?)\b/,block:/\b(?:lunge|split squat)\b/},
+ {id:'hinge',label:'Deadlift / hip hinge',keys:['hingeStrength'],mention:/\b(?:deadlifts?|rdls?|hip hing(?:e|ing))\b/,block:/\b(?:deadlift|rdl|hip hinge|good morning|pull-through)\b/},
+ {id:'jump',label:'Jump / hop',keys:['jumpPower','power','landing'],mention:/\b(?:jump\w*|hop\w*|bound\w*|plyo\w*)\b/,block:/\b(?:jump\w*|hop\w*|bound\w*|pogo\w*|step-off landing)\b/},
+ {id:'grip',label:'Gripping / squeeze',keys:['gripStrength','grip'],mention:/\b(?:grip(?:ping)?|squeez(?:e|ing)|farmer carr(?:y|ies))\b/,block:/\b(?:grip|squeeze|farmer carry|pinch hold|suitcase grip hold)\b/},
+ {id:'hipIR',label:'Hip internal rotation',keys:['hipIR'],mention:/\b(?:hip(?:s)? (?:internal rotation|ir)|internal rotation of (?:the )?hip)\b/,block:/\b(?:hip ir|hip internal rotation|90\/90|windshield wipers|rear-leg lift-off)\b/},
+ {id:'hipER',label:'Hip external rotation',keys:['hipER'],mention:/\b(?:hip(?:s)? (?:external rotation|er)|external rotation of (?:the )?hip)\b/,block:/\b(?:hip er|hip external rotation|90\/90|figure-four|front-leg lift-off)\b/}
+];
+const symptomLanguage=/\b(?:pain(?:ful|s)?|hurts?|hurting|discomfort|sore(?:ness)?|aggravates?|aggravated|provokes?|provoked|irritates?|irritated|symptomatic)\b/;
+const symptomFree=/\b(?:no (?:current )?(?:pain|discomfort|soreness)|pain[- ]free|without (?:pain|discomfort)|does not hurt|doesn't hurt|not painful|no longer hurts)\b/;
+const movementLimitation=/^(?:please\s+)?(?:no\b|avoid\b|skip\b|without\b|do not\b|don't\b|not cleared\b|not allowed\b|contraindicated\b|restrictions?\s*:)/;
+function movementProvocations(interpretation){
+ const matches=new Map(),unknown=[];
+ for(const clause of [...interpretation.symptoms,...interpretation.restrictions.split('\n').filter(Boolean)]){
+  if(symptomFree.test(clause))continue;
+  const restricted=movementLimitation.test(clause);
+  const provoked=symptomLanguage.test(clause);
+  if(!restricted&&!provoked)continue;
+  let found=false;
+  for(const rule of PROVOCATION_RULES){
+   if(rule.shoulderRotation&&/\b(?:hip|hips|groin)\b/.test(clause)&&!/\bshoulder\b/.test(clause))continue;
+   if(!rule.mention.test(clause))continue;
+   found=true;
+   const prev=matches.get(rule.id);
+   // An explicit restriction, painful isometric, or painful low-angle position
+   // does not permit the optional low-load alternate.
+   const hard=restricted||/\bisometric\w*\b|\bwall press\b|\b(?:low[- ]angle|at (?:the )?side|elbow at (?:the )?side)\b/.test(clause);
+   matches.set(rule.id,{...rule,hard:hard||!!prev?.hard});
+  }
+  // A named provocation not in the rule bank still deserves a visible review note.
+  if(!found&&provoked&&/\b(?:when|while|during|with|doing|performing|causes?|provokes?|hurts? to|painful to)\b/.test(clause))unknown.push(clause);
+ }
+ return {rules:[...matches.values()],unknown:unknown.length>0};
+}
+function movementCandidateAllowed(name,provocations,modified=false){
+ const n=name.toLowerCase();
+ for(const rule of provocations.rules){
+  if(!rule.block.test(n))continue;
+  if(modified&&rule.id==='lateral'&&!rule.hard&&name===rule.alternative)continue;
+  return false;
+ }
+ return true;
+}
+
 function buildPlan(prompt,location='home',duration=30,variation=0){
  const input=String(prompt??'').trim().slice(0,2000).toLowerCase();
  if(!['home','gym'].includes(location)||![15,30,45].includes(Number(duration)))throw Error('Choose a valid workout setting and duration.');
@@ -346,6 +403,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  }
  const exactKeys=new Set(keys);
  const interpretation=interpretCoachingText(manual.join('\n'));
+ const provocations=movementProvocations(interpretation);
  const manualText=interpretation.text;
  const restrictionText=interpretation.restrictions;
  const bicepsHistory=interpretation.history.some(c=>/\bbiceps?\b|bicipital|long head|lhbt/.test(c));
@@ -429,6 +487,8 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
    for(let index=keys.indexOf(k);index!==-1;index=keys.indexOf(k))keys.splice(index,1);
   }
  }
+ // Movement-specific symptoms constrain exercises globally, even when selected for a different goal.
+ // Keep explicitly requested goals; don't automatically turn every painful movement into a prescription.
  const named=EXPANDED_BANK.filter(e=>manualText.includes(e.name.toLowerCase()));
  for(const e of named)if(!e.keys.some(k=>keys.includes(k)))addKey(e.keys[0]);
  // Avoid adding unrequested generic exercises when the library cannot interpret the prompt.
@@ -441,7 +501,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  const chosen=Object.fromEntries(keys.map(k=>[k,[]]));const usedNames=new Set();
  const advancedAllowed=/\badvanced\b|\bcleared for (?:heavy|loaded|explosive|jumping|medicine ball|plyometric|throwing)/.test(manualText)&&!/\b(?:not cleared|no advanced)\b/.test(input);
  const excludesBicepsLoading=/\b(?:no|without|avoid|skip|not cleared for|do not do|don't do)\s+(?:any\s+)?(?:direct\s+)?(?:biceps? (?:loading|work|strengthening|curls?)|elbow flexion loading|curls?)\b/.test(input);
- const allowedName=(name,code='')=>{
+ const allowedName=(name,code='',modified=false)=>{
   const n=name.toLowerCase(),band=/\b(?:band(?:ed|s)?|mini-band|j-band)\b/.test(n);
   if((excludesBands&&(code==='R'||band))||(excludesJBand&&n.includes('j-band')))return false;
   if(excludesJump&&/\b(?:jump\w*|hop\w*|bound\w*|pogo\w*|step-off landing|skater jump)\b/.test(n))return false;
@@ -450,6 +510,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
   if(excludesBicepsLoading&&/biceps? (?:isometric|curl)|hammer curl|eccentric biceps/i.test(n))return false;
   if(excludesBands&&location==='home'&&n==='low-load biceps isometric')return false;
   if(activeBiceps&&/biceps? curl|hammer curl|eccentric biceps/i.test(n))return false;
+  if(!movementCandidateAllowed(name,provocations,modified))return false;
   return true;
  };
  const eligible=e=>(location==='gym'||e.home)&&allowedName(e.name,e.code)&&(!e.advanced||advancedAllowed||named.includes(e))&&(!/medicine ball|med[ -]?ball/.test(manualText)||!e.keys.includes('rotationalPower')||e.code==='P');
@@ -457,6 +518,19 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  const candidatePools={};
  for(const k of [...new Set(keys)]){
   const base=LIB[k].exercises.filter(e=>(location==='gym'||e.home!==false)&&(!e.advanced||advancedAllowed));
+  // Do not repeat the provocative dynamometer test or prescribe a loaded raise.
+  // An at-side, very light isometric is an optional clinician-approved substitute,
+  // NOT an instruction to test pain, load through symptoms or assume tolerance.
+  // Scaption and rotation pools contain overlapping alternatives. Do not disguise
+  // a deferred goal with a different loaded movement; preserve other goals separately.
+  if(provocations.rules.some(rule=>['scaption','ir','er','hipIR','hipER'].includes(rule.id)&&rule.keys.includes(k))){
+   candidatePools[k]=[];continue;
+  }
+  const lateralRule=provocations.rules.find(rule=>rule.id==='lateral');
+  if(k==='lateral'&&lateralRule){
+   candidatePools[k]=lateralRule.hard?[]:[{...exercise('Shoulder abduction isometric','Optional only if specifically approved by the treating clinician and already known to be symptom-free. Elbow close to side, very gentle wall press, away from the painful test position. If not tolerated or not cleared, omit and ask the clinician for an alternative. Do not retest or push through pain.','2 × 10 sec (if approved)',3),modified:true}];
+   continue;
+  }
   const extra=EXPANDED_BANK.filter(e=>e.keys.includes(k)&&eligible(e));
   const shift=extra.length?Math.max(0,Math.floor(Number(variation)||0))%extra.length:0;
   const rotated=[...extra.slice(shift),...extra.slice(0,shift)];
@@ -483,11 +557,13 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
    // Prefer cable/dumbbell defaults in a gym; use bands for focused home strength goals
    // or when the coach specifically requests band-based arm care.
    if(variant&&(preferJBand||bandCare||(location==='home'&&focusedBandGoals.includes(k))))item=adapt(variant);
-   if(!allowedName(item.name,e.code)||used+item.minutes>budget)continue;
+   if(!allowedName(item.name,e.code,e.modified===true)||used+item.minutes>budget)continue;
    // Shared drills may cover multiple selected findings; don't prescribe duplicate sets.
    if(usedNames.has(item.name))continue;
    if(sideMap[k]?.size===1)item.cue+=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';
    if(bicepsHistory&&['scapStrength','wallAngel','trapT','trapY','shoulder','erStrength','irStrength','bicepsStrength','chest','triceps'].includes(k))item.cue+=' Account for prior biceps symptoms; use only cleared loads and positions.';
+   if(provocations.rules.some(rule=>rule.id==='lateral')&&!e.modified&&['scaption','trapT','trapY','scapStrength','shoulder','wallAngel','biceps'].includes(k))item.cue+=' Use only a clinician-approved, symptom-free position; omit if it reproduces the reported raise-related symptoms.';
+   if(provocations.rules.length&&!e.modified)item.cue+=' Avoid the reported provoking movements; do not use this drill if it reproduces symptoms.';
    chosen[k].push(item);usedNames.add(item.name);used+=item.minutes;
   }
  }
@@ -496,13 +572,22 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
  const groups=order.filter(k=>chosen[k]?.length).map(k=>({key:k,title:LIB[k].title,exercises:chosen[k]}));
  const estimated=groups.length?used+(target===15?2:4):0;
  // Expose goal interpretation without copying the athlete's raw injury narrative into the output.
- const context={history:interpretation.history.length>0,activeSymptoms:interpretation.symptoms.length>0,restrictions:!!restrictionText};
- return {location,target,groups,estimated,unmatched:false,unavailable:groups.length===0,omitted:keys.filter(k=>!chosen[k].length),context,underfilled:estimated>0&&target-estimated>=5};
+ const context={history:interpretation.history.length>0,activeSymptoms:interpretation.symptoms.length>0,restrictions:!!restrictionText,unknownProvocation:provocations.unknown};
+ const movementAdjustments=provocations.rules.map(rule=>{
+  const selected=rule.keys.filter(k=>keys.includes(k));
+  const modified=rule.id==='lateral'&&chosen.lateral?.some(e=>e.name===rule.alternative);
+  const deferred=selected.filter(k=>!chosen[k]?.length).map(k=>LIB[k].title);
+  return {id:rule.id,label:rule.label,action:modified?'conditional alternative':deferred.length?'goal deferred':'provoking movement excluded',deferred};
+ });
+ return {location,target,groups,estimated,unmatched:false,unavailable:groups.length===0,omitted:keys.filter(k=>!chosen[k].length),context,movementAdjustments,underfilled:estimated>0&&target-estimated>=5};
+}
+function movementAdjustmentText(p){
+ return (p.movementAdjustments||[]).map(a=>a.label+' — '+(a.action==='conditional alternative'?'Provoking exercise withheld; optional low-load alternative only if clinician-approved and already known to be symptom-free.':a.action==='goal deferred'?'Provoking exercise withheld; '+a.deferred.join(', ')+' deferred pending clinician-approved alternative.':'Provoking exercise withheld; use other selected movements only if approved and symptom-free.'));
 }
 function formatPlan(p){
- return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
+ return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),...movementAdjustmentText(p),...(p.context?.unknownProvocation?['Unmapped provoking movement: clinician/coach must check every exercise before assigning.']:[]),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
-const api={allowedRole,buildPlan,interpretCoachingText,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+const api={allowedRole,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
@@ -560,7 +645,12 @@ function render(p){
   section.append(node('h4','',String(i+1).padStart(2,'0')+' — '+g.title));
   for(const e of g.exercises){const row=node('div','dz-wb-exercise'),details=node('div');details.append(node('strong','',e.name),node('p','',e.cue));row.append(details,node('span','dz-wb-dose',e.dose));section.append(row);}
  }
- if(p.context?.history)section.append(node('p','dz-screening-help','Injury history treated as background, not a separate treatment goal. Confirm current symptoms and clearance.'));
+ if(p.movementAdjustments?.length){
+  section.append(node('h4','','Movement-specific adjustments'));
+  for(const line of movementAdjustmentText(p))section.append(node('p','dz-screening-help',line));
+ }
+ if(p.context?.unknownProvocation)section.append(node('p','dz-screening-help','A painful movement could not be mapped reliably. Check every exercise against the athlete’s symptoms and clinician restrictions before assigning.'));
+ if(p.context?.history)section.append(node('p','dz-screening-help','Injury history treated as background unless separately requested. Confirm current symptoms and clearance.'));
  if(p.context?.activeSymptoms)section.append(node('p','dz-screening-help','Current symptoms noted; use only clinician-approved movements and loading.'));
  if(p.context?.restrictions)section.append(node('p','dz-screening-help','Recognized restrictions applied where supported. Review every exercise against the athlete’s actual restrictions.'));
  if(p.underfilled)section.append(node('p','dz-screening-help','Fewer relevant exercises fit than the selected target duration. Do not add unrelated drills or volume just to fill time.'));
@@ -578,7 +668,7 @@ form.addEventListener('submit',e=>{
   workoutVariation=requestKey===lastWorkoutKey?workoutVariation+1:0;lastWorkoutKey=requestKey;
   const next=buildPlan(prompt.value,loc,Number(duration.value),workoutVariation);
   if(next.unmatched){status.textContent=next.historyOnly?'Injury history recognized. Add a current training objective or describe current symptoms.':'No matching training goal was recognized. Try describing the body region, movement or weakness, such as scapular control, limited hip rotation, or single-leg strength.';return;}
-  if(next.unavailable){status.textContent='No exercises fit the requested goal, equipment and readiness constraints. Revise the prompt or equipment selection.';return;}
+  if(next.unavailable){status.textContent=next.movementAdjustments?.length?'The reported provoking movement was withheld. No suitable exercise remains for the requested goals; obtain a clinician-approved alternative.':'No exercises fit the requested goal, equipment and readiness constraints. Revise the prompt or equipment selection.';return;}
   plan=next;render(next);status.textContent='Workout generated. Review before assigning.';
  }catch(err){status.textContent='Unable to generate a workout: '+err.message;}
 });
