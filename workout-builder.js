@@ -521,6 +521,11 @@ function buildPlan(prompt,location='home',duration=30,variation=0){
   // Do not repeat the provocative dynamometer test or prescribe a loaded raise.
   // An at-side, very light isometric is an optional clinician-approved substitute,
   // NOT an instruction to test pain, load through symptoms or assume tolerance.
+  // Scaption and rotation pools contain overlapping alternatives. Do not disguise
+  // a deferred goal with a different loaded movement; preserve other goals separately.
+  if(provocations.rules.some(rule=>['scaption','ir','er','hipIR','hipER'].includes(rule.id)&&rule.keys.includes(k))){
+   candidatePools[k]=[];continue;
+  }
   const lateralRule=provocations.rules.find(rule=>rule.id==='lateral');
   if(k==='lateral'&&lateralRule){
    candidatePools[k]=lateralRule.hard?[]:[{...exercise('Shoulder abduction isometric','Optional only if specifically approved by the treating clinician and already known to be symptom-free. Elbow close to side, very gentle wall press, away from the painful test position. If not tolerated or not cleared, omit and ask the clinician for an alternative. Do not retest or push through pain.','2 × 10 sec (if approved)',3),modified:true}];
