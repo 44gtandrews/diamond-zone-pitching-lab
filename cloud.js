@@ -10,6 +10,8 @@
   let signupMode=false;
   let auth, db, activeUser=null, staff=null;
   let accessVersion=0;
+  let activitySession=null;
+  const ACTIVE_INTERVAL_MS=5*60*1000;
   window.DZ_AUTHORIZED = false;
   window.DZ_IS_ADMIN = false;
   window.DZ_ROLE = null;
@@ -20,6 +22,7 @@
   const ALLOWED_ROLES=Object.keys(ROLE_LABELS);
 
   function showAuth(title, description, mode='login', message='') {
+    activitySession=null;
     window.DZ_SET_PORTAL_LOADING?.(false);
     window.DZ_AT_HOME_RESET?.();
     window.DZ_PITCH_COUNTS_RESET?.();
@@ -81,6 +84,49 @@
       });
     });
   }
+  // Only visible portal visits and interactions. No idle heartbeat or interaction contents.
+  // Server rules enforce the five-minute limit across tabs and devices.
+  function activityCurrent(session) {
+    return session===activitySession&&session.version===accessVersion&&
+      window.DZ_AUTHORIZED===true&&staff?.active===true&&
+      activeUser?.uid===session.uid&&auth.currentUser?.uid===session.uid&&
+      emailKey(activeUser.email)===session.email;
+  }
+  async function recordOwnLastActive(session) {
+    if(!activityCurrent(session)||document.visibilityState!=='visible'||session.inFlight)return;
+    const now=performance.now();
+    if(now-session.lastAttempt<ACTIVE_INTERVAL_MS)return;
+    session.lastAttempt=now;session.inFlight=true;
+    try{
+      const ref=db.collection('userActivity').doc(session.email);
+      await db.runTransaction(async tx=>{
+        if(!activityCurrent(session)||document.visibilityState!=='visible')return;
+        const prior=await tx.get(ref);
+        if(!activityCurrent(session)||document.visibilityState!=='visible')return;
+        const last=prior.exists?prior.data()?.lastActiveAt?.toMillis?.():null;
+        if(Number.isFinite(last)&&Date.now()-last<ACTIVE_INTERVAL_MS)return;
+        tx.set(ref,{email:session.email,uid:session.uid,lastActiveAt:firebase.firestore.FieldValue.serverTimestamp()});
+      });
+    }catch(error){
+      console.warn('Last active timestamp could not be recorded',error);
+    }finally{session.inFlight=false;}
+  }
+  function observeActivity(event) {
+    if(event&&!event.isTrusted)return;
+    if(activitySession)void recordOwnLastActive(activitySession);
+  }
+  function startActivity(user,version) {
+    if(version!==accessVersion||!user?.uid||!user?.email||!window.DZ_AUTHORIZED)return;
+    activitySession={uid:user.uid,email:emailKey(user.email),version,lastAttempt:-Infinity,inFlight:false};
+    return recordOwnLastActive(activitySession);
+  }
+  document.addEventListener('visibilitychange',observeActivity);
+  window.addEventListener('focus',observeActivity);
+  window.addEventListener('pageshow',observeActivity);
+  document.addEventListener('pointerdown',observeActivity,{passive:true,capture:true});
+  document.addEventListener('keydown',observeActivity,{capture:true});
+  document.addEventListener('scroll',observeActivity,{passive:true,capture:true});
+
   // User activity predating this feature can only appear after they revisit
   // the portal once; the time shown is the authenticated sign-in, not refresh.
   function formatLastSignIn(authTimeSeconds) {
@@ -100,6 +146,10 @@
       console.warn('Unable to format last login in Eastern time',error);
       return date.toISOString().slice(0,16).replace('T',' ')+' UTC';
     }
+  }
+  function formatLastActive(timestamp) {
+    const seconds=typeof timestamp?.toMillis==='function'?Math.floor(timestamp.toMillis()/1000):null;
+    return formatLastSignIn(seconds);
   }
   const registration=()=>window.DZ_REGISTRATION;
   function syncRegistrationFields(){
@@ -335,6 +385,7 @@
     return count;
   };
   async function showAllowed() {
+    const sessionVersion=accessVersion,sessionUser=activeUser;
     if(!ALLOWED_ROLES.includes(staff?.role))throw Error('Unsupported account role. Contact the administrator.');
     const parent=staff.role==='player_parent';
     if(parent){
@@ -381,7 +432,9 @@
     } finally {
       window.DZ_SET_PORTAL_LOADING?.(false);
     }
+    if(sessionVersion!==accessVersion||sessionUser?.uid!==activeUser?.uid||!window.DZ_AUTHORIZED)return;
     window.DZ_IMPORTER_INIT({firestore:db,currentUser:activeUser});
+    void startActivity(sessionUser,sessionVersion);
     // A telemetry write must never block legitimate account access.
     try{await recordOwnLastSignIn(activeUser);}
     catch(error){console.warn('Last login timestamp could not be recorded',error);}
@@ -397,6 +450,7 @@
   window.DZ_CURRENT_PLAYER=()=>currentPlayerId;
   async function checkAccess(user) {
     const version=++accessVersion;
+    activitySession=null;
     activeUser=user;staff=null;
     if(!user) {
       showAuth('Account sign in','Approved staff and linked player/family accounts can securely view their authorized profiles.');
@@ -1326,7 +1380,7 @@
     denied.replaceChildren();list.replaceChildren();
     notify($('cloud-request-status'),'Loading account access requests...');
     try{
-      const [allowlist,requests,logins]=await Promise.all([
+      const [allowlist,requests,logins,activity]=await Promise.all([
         db.collection('allowlist').get(),
         db.collection('coachRequests').get(),
         // Allow the existing role-management UI to remain usable if activity
@@ -1334,9 +1388,14 @@
         db.collection('userLogins').get().catch(error=>{
           console.warn('Account sign-in timestamps unavailable',error);
           return null;
+        }),
+        db.collection('userActivity').get({source:'server'}).catch(error=>{
+          console.warn('Account activity timestamps unavailable',error);
+          return null;
         })
       ]);
       const loginByEmail=new Map(logins?.docs?.map(doc=>[doc.id,doc.data()])||[]);
+      const activeByEmail=new Map(activity?.docs?.map(doc=>[doc.id,doc.data()])||[]);
       const entries=Array.from(requests.docs)
         .sort((a,b)=>(b.data().requestedAt?.toMillis?.()||0)-
                      (a.data().requestedAt?.toMillis?.()||0));
@@ -1484,7 +1543,14 @@
           ?formatLastSignIn(loginByEmail.get(doc.id)?.authTimeSeconds)
           :'Temporarily unavailable';
         lastLogin.append(loginLabel,loginValue);
-        li.querySelector('.dz-coach-detail').append(lastLogin);
+        const lastActive=document.createElement('div');
+        lastActive.className='dz-account-last-login dz-account-last-active';
+        const activeLabel=document.createElement('span');
+        activeLabel.textContent='LAST ACTIVE';
+        const activeValue=document.createElement('strong');
+        activeValue.textContent=activity?formatLastActive(activeByEmail.get(doc.id)?.lastActiveAt):'Temporarily unavailable';
+        lastActive.append(activeLabel,activeValue);
+        li.querySelector('.dz-coach-detail').append(lastLogin,lastActive);
         if(d.role==='player_parent'){
           const relation=document.createElement('div');relation.className='dz-coach-meta';
           relation.textContent='Linked player: '+linkedName;
@@ -1547,6 +1613,7 @@
   $('dz-admin-account-status').addEventListener('change',filterAccounts);
   window.DZ_REFRESH_COACH_REQUESTS=()=>listCoaches();
   $('cloud-refresh-requests').addEventListener('click',()=>listCoaches());
+  $('cloud-refresh-activity').addEventListener('click',()=>listCoaches());
   const inviteRole=$('cloud-invite-role'),invitePlayer=$('cloud-invite-player');
   function syncInvitePlayer(){
     invitePlayer.style.display=inviteRole.value==='player_parent'?'':'none';

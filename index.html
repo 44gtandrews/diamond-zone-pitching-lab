@@ -2416,7 +2416,7 @@
       <button type="button" id="cloud-directory-nav" class="dz-site-tab active">Directory</button>
       <button type="button" id="cloud-admin-nav" class="dz-site-tab" style="display:none;">Admin <span id="cloud-pending-badge" class="dz-pending-badge" style="display:none;"></span></button>
     </nav>
-    <div class="dz-session-controls"><span id="cloud-identity"></span><button type="button" id="cloud-signout">Sign out</button></div>
+    <div class="dz-session-controls"><span id="cloud-identity" title="Portal sign-in and last activity timestamps are visible to administrators."></span><button type="button" id="cloud-signout">Sign out</button></div>
   </div>
 </div>
 
@@ -2587,7 +2587,7 @@
       <ul class="dz-coach-list" id="cloud-denied-requests"></ul>
       </section>
       <section id="dz-admin-permissions" class="dz-admin-group">
-      <h3 class="field-label" style="margin-top:24px;">Account Permissions</h3>
+      <div class="admin-section-head" style="margin-top:24px;"><h3 class="field-label">Account Permissions</h3><button type="button" id="cloud-refresh-activity" class="cloud-button secondary">Refresh activity</button></div>
       <p class="cloud-help">Admins manage accounts and data. Pitching Coaches can upload Trackman and edit coaching notes. Coaches can view all players without edits. Players/Parents see only the single linked player you select. Admin access for another person should be used only as an emergency backup.</p>
       <form id="cloud-invite-form" class="cloud-actions">
         <input type="email" id="cloud-invite-email" required placeholder="coach@example.com" aria-label="Coach email">
@@ -2624,7 +2624,7 @@
         </label>
       </div>
       <p class="dz-admin-filter-count" id="dz-admin-filter-count" role="status"></p>
-      <p class="cloud-help dz-last-login-help">Last Login uses Firebase’s verified sign-in timestamp (Eastern time), not page-refresh activity. An account will show “Not recorded yet” until that user first returns to the portal after this update.</p>
+      <p class="cloud-help dz-last-login-help">Last Login uses Firebase’s verified sign-in timestamp. Last Active records visible portal visits and interactions, including remembered sessions, at most once every five minutes per account. Both use Eastern time. Last Active has no historical backfill and shows “Not recorded yet” until the next recorded visit or interaction. Refresh activity to reload these timestamps.</p>
       <ul id="cloud-allowlist" class="dz-coach-list" aria-label="Approved user accounts and roles"></ul>
       <p class="cloud-status" id="cloud-request-status" role="status"></p>
       </section>

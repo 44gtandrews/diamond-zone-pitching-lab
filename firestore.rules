@@ -77,6 +77,27 @@ service cloud.firestore {
             (request.resource.data.role == 'admin' && request.resource.data.active == true));
       allow delete: if isAdmin() && email != request.auth.token.email;
     }
+    // Latest observed portal activity, not authentication.
+    match /userActivity/{email} {
+      function ownsActivity() {
+        return approved() && request.auth.token.email.lower() == email;
+      }
+      function validActivity() {
+        let d = request.resource.data;
+        return ownsActivity()
+          && d.keys().hasOnly(['email','uid','lastActiveAt'])
+          && d.keys().hasAll(['email','uid','lastActiveAt'])
+          && d.email == email && d.uid == request.auth.uid
+          && d.lastActiveAt == request.time;
+      }
+      allow get: if isAdmin() || ownsActivity();
+      allow list: if isAdmin();
+      allow create: if validActivity();
+      allow update: if validActivity()
+        && resource.data.lastActiveAt is timestamp
+        && request.time >= resource.data.lastActiveAt + duration.value(5,'m');
+      allow delete: if false;
+    }
     // The client may record its latest authenticated sign-in time, but ONLY
     // when it exactly matches the Firebase ID token's signed auth_time claim.
     // No self-assigned roles, arbitrary timestamps, or foreign account reads.
