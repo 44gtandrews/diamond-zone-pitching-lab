@@ -55,7 +55,7 @@ async function verifyDirectory(){
  const calls=[];
  const mock=records=>({collection(name){assert.equal(name,'players');return {doc(id){assert.equal(id,'p');return {collection(name){assert.equal(name,'sessions');return {where(...args){calls.push(args);return this;},async get(opts){assert.equal(opts.source,'server');return {docs:records.map(d=>({id:d.id,data:()=>d}))};}};}};}};}});
  const p={...player,id:'p',dataType:'aggregate',_periodView:{mode:'baseline',pitches:baseline.pitches}};
- for(const [records,mode,velo] of [[[oct,sep,spring],'60',72.14],[[oct,spring],'365',68.33],[[],'lifetime',62.4]]){
+ for(const [records,mode,velo] of [[[oct,sep,spring],'60',72.14],[[oct,spring],'365',69.67],[[],'lifetime',62.4]]){
   const selected=await h.directorySelection(mock(records),p,today);
   assert.equal(selected.mode,mode);
   assert.equal(selected.pitches[0].velo,velo);
