@@ -92,5 +92,27 @@
         source.length===1&&scoped!=='60'&&scoped!=='365'?textDate(source[0].date):scopeDescription(scoped),
       pitches:aggregate(source),sessions:source,source:scoped};
   }
-  window.DZ_HISTORY_MATH={getDay:fromDay,recent,defaultScope,scopeDescription,normalizedSessions,selection,aggregate,textDate};
+  // Directory uses the same auto window as the profile, never its last manually
+  // selected _periodView. Only dated sessions in the past year are needed.
+  function localToday(now=new Date()){
+    return [now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+  }
+  async function directorySelection(db,player,today=localToday()){
+    const lifetime=()=>selection([],player,'lifetime',today);
+    if(player.dataType!=='aggregate'||!player.pitches?.length)return lifetime();
+    if(!db)return {...lifetime(),unavailable:true};
+    try{
+      const end=getDay(today);
+      if(end===null)throw Error('Invalid directory date');
+      const start=new Date(end-365*86400000).toISOString().slice(0,10);
+      const snapshot=await db.collection('players').doc(player.id).collection('sessions')
+        .where('date','>=',start).where('date','<=',today).get({source:'server'});
+      const records=snapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+      return selection(records,player,'auto',today);
+    }catch(error){
+      console.warn('Directory session history unavailable; labeled lifetime fallback',error);
+      return {...lifetime(),unavailable:true};
+    }
+  }
+  window.DZ_HISTORY_MATH={directorySelection,localToday,getDay:fromDay,recent,defaultScope,scopeDescription,normalizedSessions,selection,aggregate,textDate};
 })();

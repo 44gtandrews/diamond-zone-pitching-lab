@@ -44,3 +44,28 @@ assert.deepEqual(h.recent([baseline,oct,sep,spring],today,60).map(x=>x.id).sort(
 assert.equal(h.getDay('2026-02-30'),null);
 assert.equal(h.getDay('2026-10-23')!==null,true);
 console.log('Session-history regression tests passed: 60/365/lifetime fallback, baseline, valid sample weighting.');
+
+const html=fs.readFileSync('index.html','utf8');
+assert.ok(html.includes('window.DZ_HISTORY_MATH.directorySelection(window.DZ_SESSIONS_DB,player,directoryToday)'));
+assert.ok(html.includes('period.pitches.filter(p=>!(player._hiddenPitchTypes||[]).includes(p.key))'));
+assert.ok(html.includes('id="dz-player-sticky-header"'));
+assert.match(html,/#view-player>\.dz-player-sticky-header\{\s*position:sticky;top:0;z-index:40/);
+assert.ok(html.includes('new ResizeObserver(dzUpdateStickyHeight)'));
+async function verifyDirectory(){
+ const calls=[];
+ const mock=records=>({collection(name){assert.equal(name,'players');return {doc(id){assert.equal(id,'p');return {collection(name){assert.equal(name,'sessions');return {where(...args){calls.push(args);return this;},async get(opts){assert.equal(opts.source,'server');return {docs:records.map(d=>({id:d.id,data:()=>d}))};}};}};}};}});
+ const p={...player,id:'p',dataType:'aggregate',_periodView:{mode:'baseline',pitches:baseline.pitches}};
+ for(const [records,mode,velo] of [[[oct,sep,spring],'60',72.14],[[oct,spring],'365',69.67],[[],'lifetime',62.4]]){
+  const selected=await h.directorySelection(mock(records),p,today);
+  assert.equal(selected.mode,mode);
+  assert.equal(selected.pitches[0].velo,velo);
+  assert.equal(p._periodView.mode,'baseline');
+ }
+ assert.deepEqual(calls.slice(0,2),[['date','>=','2025-10-23'],['date','<=',today]]);
+ const missing=await h.directorySelection(null,p,today);
+ assert.equal(missing.mode,'lifetime');assert.equal(missing.unavailable,true);
+ const noData=await h.directorySelection(mock([]),{...p,pitches:[]},today);
+ assert.equal(noData.pitches.length,0);
+ console.log('Directory default window matches player profile, ignores manually selected historical windows, and labels fallbacks.');
+}
+verifyDirectory().catch(e=>{console.error(e);process.exitCode=1;});
