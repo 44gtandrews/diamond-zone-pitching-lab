@@ -113,14 +113,14 @@ function updateControls(days){
   }
   $('dz-directory-order-text').textContent=mobility?'Latest saved standardized mobility assessment':weekly
     ?'Daily pitches · '+days[0].date+' to '+days[6].date
-    :'Pitches ranked by usage · Grades relative to age';
+    :'Default profile window · Pitches ranked by usage';
   $('dz-weekly-legend').hidden=!weekly;
   $('dz-mobility-legend').hidden=!mobility;
   $('dz-scouting-key').hidden=weekly||mobility;
   $('dz-directory-footnote').textContent=mobility
     ?'Latest saved standardized assessment per player, by assessment date. Incomplete scores show coverage; pain and pre-screen flags need review. Select a player to open the profile.'
     :weekly?'Last seven calendar days, including today. Dated TrackMan sessions are summed by day; manual calendar corrections take priority. — means no recorded pitches, not necessarily a rest day.'
-    :'Scouting grades are saved by coaches, relative to each pitcher’s age group. Select a pitcher to open the full profile.';
+    :'Velocity and pitch usage follow the default profile window: last 60 days with at least two dated sessions, otherwise past 365 days or lifetime. Grades are coach-assigned, relative to age. Select a pitcher to open the full profile.';
   $('dz-directory-week-range').textContent=days[0].label+' – '+days[6].label;
   $('dz-scroll-scale').textContent=mobility?'Mobility key ↗':weekly?'Workload key ↗':'20–80 scale ↗';
   document.querySelectorAll('#dz-roster-results .dz-roster-columns').forEach(head=>{

@@ -1873,6 +1873,27 @@
     }
   }
 
+  /* Freeze the whole player banner in place; keep overlays above it. */
+  #view-player>.dz-player-sticky-header{
+    position:sticky;top:0;z-index:40;overflow:visible;
+    background-color:#091217;box-shadow:0 5px 16px #0005;
+  }
+  #view-player>.wrap :is(section,.panel,button,input,select,textarea,[tabindex]){
+    scroll-margin-top:calc(var(--dz-player-header-height,180px) + 12px);
+  }
+  #view-home .dz-roster-velo-scope{font:600 10px/1.4 Inter,sans-serif;color:#A5CBD0;overflow-wrap:anywhere;}
+  #view-home .player-row:has(.dz-week-data,.dz-mobility-data) .dz-roster-velo-scope{display:none;}
+  @media(max-width:640px){
+    #view-player>.dz-player-sticky-header{padding-top:8px;padding-bottom:8px;}
+    #view-player>.dz-player-sticky-header .dz-player-back-row{margin-bottom:7px;}
+    #view-player>.dz-player-sticky-header a.dz-player-back-link{min-height:38px;padding:5px 10px;}
+    #view-player>.dz-player-sticky-header .player-name{font-size:clamp(22px,6vw,32px);overflow-wrap:anywhere;}
+    #view-player>.dz-player-sticky-header .player-sub{margin-top:3px;}
+    #view-player>.dz-player-sticky-header .session-tag{margin-top:3px;}
+  }
+  @media(max-height:600px),(max-width:640px){
+    #view-player>.dz-player-sticky-header{max-height:48vh;max-height:48dvh;overflow-y:auto;overscroll-behavior-y:contain;}
+  }
   /* Compact mobile player metrics — show all five KPIs in only two short rows. */
   @media (max-width:640px){
     #view-player .kpis{
@@ -2469,7 +2490,7 @@
               <button type="button" id="dz-directory-weekly-view" class="dz-directory-mode" aria-pressed="false">Last 7 Days</button>
               <button type="button" id="dz-directory-mobility-view" class="dz-directory-mode" aria-pressed="false" hidden>Mobility Screening</button>
             </div>
-            <span class="dz-directory-order" id="dz-directory-order-text">Pitches ranked by usage · Grades relative to age</span>
+            <span class="dz-directory-order" id="dz-directory-order-text">Default profile window · Pitches ranked by usage</span>
           </div>
         </div>
         <p class="dz-weekly-status" id="dz-weekly-status" role="status" aria-live="polite" hidden></p>
@@ -2498,7 +2519,7 @@
           <p>Check your connection and try again.</p>
           <button class="cloud-button secondary" id="dz-retry-directory" type="button">Retry loading</button>
         </section>
-        <p class="home-footnote" id="dz-directory-footnote">Scouting grades are saved by coaches, relative to each pitcher's age group. Select a pitcher to open the full profile.</p>
+        <p class="home-footnote" id="dz-directory-footnote">Velocity and pitch usage follow the default profile window: last 60 days with at least two dated sessions, otherwise past 365 days or lifetime. Grades are coach-assigned, relative to age. Select a pitcher to open the full profile.</p>
       </main>
       <aside class="dz-home-aside">
         <section class="dz-scouting-key" id="dz-weekly-legend" aria-labelledby="dz-weekly-legend-heading" hidden>
@@ -2695,7 +2716,7 @@
 </div>
 <!-- ============== PLAYER VIEW ============== -->
 <div id="view-player" style="display:none;">
-  <div class="masthead">
+  <div class="masthead dz-player-sticky-header" id="dz-player-sticky-header">
     <div class="wrap">
       <div class="dz-player-back-row">
         <a href="#" class="back-link dz-player-back-link" aria-label="Back to All Players">
@@ -3392,14 +3413,17 @@ function dzEscapeText(text){
 }
 async function renderHome(){
   const version=++DZ_DIRECTORY_RENDER_VERSION;
+  const directoryToday=window.DZ_HISTORY_MATH.localToday();
   dzSetDirectoryLoading(true);
   try{
   const rendered=[];
   for(const group of [...ROSTER_GROUPS,{containerId:'dz-external-roster',ids:EXTERNAL_PLAYER_IDS}]){
     const rows = await Promise.all(group.ids.map(async id=>{
       const player = PLAYERS[id];
-      await Promise.all([ensureOverridesLoaded(player),ensureGradesLoaded(player)]);
-      const summary = getTypeSummary(player);
+      const [,,period]=await Promise.all([ensureOverridesLoaded(player),ensureGradesLoaded(player),
+        player.dataType==='aggregate'?window.DZ_HISTORY_MATH.directorySelection(window.DZ_SESSIONS_DB,player,directoryToday):Promise.resolve(null)]);
+      const summary = period?period.pitches.filter(p=>!(player._hiddenPitchTypes||[]).includes(p.key)):getTypeSummary(player);
+      const veloScope=period?(period.unavailable?'Lifetime · history unavailable':period.label):'Raw pitch average';
       const rawGroups=player.dataType==='raw'?groupByType(player):null;
       // Preserve usage-based ordering, but display only assigned scouting grades.
       const usage=summary.slice().sort((a,b)=>(b.n||0)-(a.n||0))
@@ -3413,7 +3437,7 @@ async function renderHome(){
           const assigned=GRADES.includes(grade);
           const label=player._gradesLoadFailed?'Grade unavailable':assigned?grade+' Grade':'Not graded';
           const gradeStyle=assigned?' style="background:'+gradeColor(grade)+'"':'';
-          return `<span class="dz-usage-item" style="--dz-pitch-color:${cssColor(p.key)}" title="${dzEscapeText(p.name)} — ${dzEscapeText(label)} — ${mph}"><span class="dz-usage-dot" style="background:${cssColor(p.key)}"></span><span class="dz-pitch-name">${dzEscapeText(p.name)}</span> <strong class="dz-usage-grade${assigned?'':' dz-usage-grade--unset'}"${gradeStyle}>${label}</strong><span class="dz-usage-velo">${mph}</span></span>`;
+          return `<span class="dz-usage-item" style="--dz-pitch-color:${cssColor(p.key)}" title="${dzEscapeText(p.name)} — ${dzEscapeText(label)} — ${mph} (${dzEscapeText(veloScope)})"><span class="dz-usage-dot" style="background:${cssColor(p.key)}"></span><span class="dz-pitch-name">${dzEscapeText(p.name)}</span> <strong class="dz-usage-grade${assigned?'':' dz-usage-grade--unset'}"${gradeStyle}>${label}</strong><span class="dz-usage-velo">${mph}</span></span>`;
         }).join('');
       const searchKey=dzEscapeText((player.name+' '+(player.ageLabel||'')).toLowerCase());
       const ageKey=player.ageNum===28?'coach':String(player.ageNum)+'u';
@@ -3422,8 +3446,9 @@ async function renderHome(){
         <div class="dz-roster-person">
           <span class="player-name">${dzEscapeText(player.name)}</span>
           <span class="dz-roster-meta">${dzEscapeText(player.ageLabel||'')} · ${affiliation}</span>
+          ${dzNoTrackman(player)?'':`<span class="dz-roster-velo-scope">${dzEscapeText(veloScope)}</span>`}
         </div>
-        <div class="dz-pitch-usage" aria-label="${player.summaryOnly?'Pitch-type averages; usage unavailable':'Pitches ordered by usage'} with age-based scouting grades and average velocity">${usage||(dzNoTrackman(player)?'<span class="player-blurb">No TrackMan data yet</span>':'<span class="player-blurb">No pitches displayed</span>')}</div>
+        <div class="dz-pitch-usage" aria-label="${player.summaryOnly?'Pitch-type averages; usage unavailable':'Pitches ordered by usage'} with age-based scouting grades and average velocity (${dzEscapeText(veloScope)})">${usage||(dzNoTrackman(player)?'<span class="player-blurb">No TrackMan data yet</span>':'<span class="player-blurb">No pitches displayed</span>')}</div>
         <span class="chevron" aria-hidden="true">›</span>
       </a>`;
     }));
@@ -4165,6 +4190,14 @@ document.getElementById('dz-profile-hand-save').addEventListener('click',async()
  }catch(e){if(currentPlayerId===id&&window.DZ_AUTHORIZED)status.textContent='Unable to save throwing hand. Try again.';}
  finally{if(currentPlayerId===id&&window.DZ_AUTHORIZED){button.disabled=false;select.disabled=false;}}
 });
+// Measure the real banner so in-page navigation and focused controls scroll
+// below it rather than disappearing underneath. It is sticky only in profiles.
+const dzStickyHeader=document.getElementById('dz-player-sticky-header');
+const dzUpdateStickyHeight=()=>{
+  if(dzStickyHeader.offsetHeight>0)document.getElementById('view-player').style.setProperty('--dz-player-header-height',dzStickyHeader.offsetHeight+'px');
+};
+if(typeof ResizeObserver==='function')new ResizeObserver(dzUpdateStickyHeight).observe(dzStickyHeader);
+window.addEventListener('resize',dzUpdateStickyHeight);
 async function showPlayer(id){
   if(window.DZ_ROLE==='player_parent' && window.DZ_PARENT_PLAYER_ID!==id)return;
   const player = PLAYERS[id];
@@ -4202,6 +4235,7 @@ async function showPlayer(id){
       ?`<span class="live-dot"></span><strong>${dzEscapeText(player.sessions)} report${player.sessions===1?'':'s'}</strong> imported · pitch counts unavailable`
       :`<span class="live-dot"></span><strong>${dzEscapeText(trackmanSessionCount(player))} session${trackmanSessionCount(player)===1?'':'s'}</strong> represented in imported reports`;
 
+  dzUpdateStickyHeight();
   document.getElementById('view-player').classList.toggle('dz-readonly',!window.DZ_EDIT_ENABLED);
   document.querySelectorAll('#view-player .save-row').forEach(el=>el.style.display=window.DZ_EDIT_ENABLED?'':'none');
   document.querySelectorAll('.tabbtn').forEach(b=>b.classList.remove('active'));
