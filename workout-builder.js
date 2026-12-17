@@ -436,6 +436,37 @@ function movementCandidateAllowed(name,provocations,modified=false){
  return true;
 }
 
+// Timing uses the performed dose, not the old catalog minute weights. All estimated
+// rest is explicitly prescribed in the generated instructions. No forced extra volume
+// for mobility, symptom-management, or clinician-restricted sessions.
+const MOBILITY_TIMING_KEYS=new Set(['shoulderIR','shoulderER','shoulderFlex','elbowExt','pronation','supination','trunkRotation','trunkExtension','trunkLateral','hipIR','hipER','hipExtension','hipFlexion','ankleMobility']);
+const POWER_TIMING_KEYS=new Set(['power','landing','jumpPower','agility','rotationalPower']);
+const CONTROL_TIMING_KEYS=new Set(['wallAngel','core','coreAntiRotation','sideLunge','footControl','shoulderStability','hipStability','kneeStability','ankleStability','singleLegStability','wristStability','elbowStability']);
+const PROGRESSION_KEYS=new Set(['legs','hipStrength','squatStrength','unilateralStrength','hingeStrength','posteriorChain','kneeStrength','chest','triceps','bicepsStrength','ankleStrength','coreRotation','core']);
+const bankTypes=new Map(EXPANDED_BANK.map(e=>[e.name,e.type]));
+function exerciseTiming(exercise,key,location='home',cautious=false){
+ const d=String(exercise.dose||'');
+ const match=d.match(/^\s*(\d+)\s*[×x]\s*(\d+)(?:\s*[–-]\s*(\d+))?\s*(sec(?:onds?)?|breaths?|steps?)?/i);
+ if(!match)return null;
+ const sets=Number(match[1]),qty=(Number(match[2])+Number(match[3]||match[2]))/2,unit=(match[4]||'reps').toLowerCase();
+ if(!sets||!qty)return null;
+ const sides=/\/\s*side\b|\bper side\b|\beach(?: side| direction| arm| leg)?\b/i.test(d)?2:1;
+ const name=exercise.name||'',cue=exercise.cue||'';
+ const type=exercise.type||bankTypes.get(name)||(POWER_TIMING_KEYS.has(key)?'power':MOBILITY_TIMING_KEYS.has(key)||/stretch|mobility|active motion|hip switches|mobilization/.test(name.toLowerCase())?'mobility':CONTROL_TIMING_KEYS.has(key)?'control':'strength');
+ const explosive=type==='power'||type==='landing';
+ // A rep is deliberately brief unless the drill explicitly calls for controlled/slower movement.
+ const secondsPerUnit=unit.startsWith('sec')?1:unit.startsWith('breath')?4:unit.startsWith('step')?2:explosive?3:/\b(?:slow|controlled|eccentric)\b/i.test(cue)?3:2;
+ const restBetweenSets=explosive?60:type==='mobility'?20:type==='control'?30:cautious?30:location==='gym'?60:45;
+ const workSeconds=Math.ceil(sets*qty*sides*secondsPerUnit);
+ const restSeconds=(sets-1)*restBetweenSets;
+ const transitionSeconds=location==='gym'&&/cable|machine|bench|leg press/i.test(name)?20:10;
+ return {sets,qty,sides,unit,type,secondsPerUnit,restBetweenSets,workSeconds,restSeconds,transitionSeconds,totalSeconds:workSeconds+restSeconds+transitionSeconds};
+}
+function timingInstructions(t){
+ const work=t.unit==='reps'&&t.type!=='power'&&t.type!=='landing'?' Use an approximately '+t.secondsPerUnit+'-second controlled rep, if appropriate.':t.type==='power'||t.type==='landing'?' Reset between efforts; allow full recovery.':'';
+ return work+' Rest '+t.restBetweenSets+' sec between sets (longer if needed).';
+}
+function formatSeconds(n){return Math.floor(n/60)+'m '+String(n%60).padStart(2,'0')+'s';}
 function buildPlan(prompt,location='home',duration=30,variation=0,audit=true){
  const input=String(prompt??'').trim().slice(0,2000).toLowerCase();
  if(!['home','gym'].includes(location)||![15,30,45].includes(Number(duration)))throw Error('Choose a valid workout setting and duration.');
@@ -565,10 +596,13 @@ function buildPlan(prompt,location='home',duration=30,variation=0,audit=true){
  }
  if(!keys.length)return {location,target,groups:[],estimated:0,unmatched:true,historyOnly:interpretation.history.length>0,coverage:[],injuryReview,unrecognized};
  // Keep all matching goals represented where time allows, prioritizing diagnosis and strength.
- // Duration is a rough session budget including rests, not a timed prescription.
+ // The target is a ceiling in seconds; estimates include explicitly prescribed rests and modest transitions.
  // Keep manually specified biceps diagnosis ahead of screening-driven goals.
  if(keys.includes('biceps'))keys.splice(0,0,keys.splice(keys.indexOf('biceps'),1)[0]);
- let budget=target-(target===15?2:4), used=0;
+ const warmupSeconds=(target===15?2:4)*60;
+ const budget=target*60-warmupSeconds;let used=0;
+ const cautious=!!(interpretation.symptoms.length||interpretation.history.length||restrictionText);
+ const canProgress=target>=30&&!cautious&&!/\b\d+\s*(?:sets?|reps?)\b/.test(input);
  const chosen=Object.fromEntries(keys.map(k=>[k,[]]));const usedNames=new Set();
  const advancedAllowed=/\badvanced\b|\bcleared for (?:heavy|loaded|explosive|jumping|medicine ball|plyometric|throwing)/.test(manualText)&&!/\b(?:not cleared|no advanced)\b/.test(input);
  const excludesBicepsLoading=/\b(?:no|without|avoid|skip|not cleared for|do not do|don't do)\s+(?:any\s+)?(?:direct\s+)?(?:biceps? (?:loading|work|strengthening|curls?)|elbow flexion loading|curls?)\b/.test(input);
@@ -606,7 +640,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0,audit=true){
   const shift=extra.length?Math.max(0,Math.floor(Number(variation)||0))%extra.length:0;
   const rotated=[...extra.slice(shift),...extra.slice(0,shift)];
   const direct=rotated.filter(e=>named.includes(e)),others=rotated.filter(e=>!named.includes(e));
-  const convert=e=>({...exercise(e.name,e.cue+(e.advanced?' Requires prior competency, appropriate supervision and coach/PT approval.':''),e.dose,e.minutes),expanded:true,code:e.code});
+  const convert=e=>({...exercise(e.name,e.cue+(e.advanced?' Requires prior competency, appropriate supervision and coach/PT approval.':''),e.dose,e.minutes),expanded:true,code:e.code,type:e.type});
   // Keep first foundational drill for existing specific screening goals; rotate subsequent choices.
   const anchor=['biceps','shoulder','legs','power','hip','spine','forearm','grip','core'].includes(k)?2:1;
   candidatePools[k]=k==='scapStrength'
@@ -614,40 +648,69 @@ function buildPlan(prompt,location='home',duration=30,variation=0,audit=true){
    :[...direct.map(convert),...base.slice(0,anchor),...others.slice(0,1).map(convert),...base.slice(anchor),...others.slice(1).map(convert)];
  }
  const uniqueKeys=[...new Set(keys)];
- const adapt=e=>({name:location==='home'?(e.homeName||e.name):e.name,cue:location==='home'?(e.homeCue||e.cue):e.cue,dose:location==='home'?(e.homeDose||e.dose):e.dose,minutes:e.minutes});
+ const adapt=e=>({name:location==='home'?(e.homeName||e.name):e.name,cue:location==='home'?(e.homeCue||e.cue):e.cue,dose:location==='home'?(e.homeDose||e.dose):e.dose,type:e.type});
  const maxCandidates=Math.max(0,...uniqueKeys.map(k=>candidatePools[k].length));
- const tryChoose=(k,e,reserve=0)=>{
-   if(!e||used+e.minutes+reserve>budget)return false;
-   // Local symptom and single-test drill groups remain bounded; broader performance
-   // goals may use a larger selection. A duration is a ceiling, not a reason to pad rehab.
-   const cap=k==='biceps'?4:Math.min(10,Math.max(4,Math.floor(budget/3)));
-   if(chosen[k].length>=cap||usedNames.size>=12)return false;
+ const prepareItem=(k,e)=>{
    let item=adapt(e);
    const variant=excludesBands||excludesJBand?null:jBandAlternative(k,item.name);
    // Prefer cable/dumbbell defaults in a gym; use bands for focused home strength goals
    // or when the coach specifically requests band-based arm care.
    if(variant&&(preferJBand||bandCare||(location==='home'&&focusedBandGoals.includes(k))))item=adapt(variant);
-   if(!allowedName(item.name,e.code,e.modified===true)||used+item.minutes+reserve>budget)return false;
+   if(!allowedName(item.name,e.code,e.modified===true))return null;
+   // Make unilateral doses explicit instead of hiding the second side in a time estimate.
+   if(!/\/\s*side\b|\bper side\b|\beach\b/i.test(item.dose)&&!/(?:alternat|bilateral|double[- ]leg|two[- ]foot)/i.test(item.name)&&/\b(?:single[- ]leg|single[- ]arm|one[- ]arm|side[- ]lying|clamshell|split squat|lunge|step[- ](?:up|down)|hip abduction|hip adduction|suitcase)\b/i.test(item.name))item.dose+=' /side';
+   const timing=exerciseTiming(item,k,location,cautious);
+   return timing?{...item,timing,minutes:timing.totalSeconds/60}:null;
+ };
+ const tryChoose=(k,e,reserve=0)=>{
+   if(!e)return false;
+   // Local symptom groups remain bounded. Never pad a workout with unrelated drills.
+   const cap=k==='biceps'?4:Math.min(10,Math.max(4,Math.floor(budget/180)));
+   if(chosen[k].length>=cap||usedNames.size>=12)return false;
+   let item=prepareItem(k,e);
+   if(!item||used+item.timing.totalSeconds+reserve>budget)return false;
    // Shared drills may cover multiple selected findings; don't prescribe duplicate sets.
    if(usedNames.has(item.name))return false;
    if(sideMap[k]?.size===1)item.cue+=' Focus on the '+[...sideMap[k]][0]+' side within approved limits.';
    if(bicepsHistory&&['shoulderStability','elbowStability','scapStrength','wallAngel','trapT','trapY','shoulder','erStrength','irStrength','bicepsStrength','chest','triceps'].includes(k))item.cue+=' Account for prior biceps symptoms; use only cleared loads and positions.';
    if(provocations.rules.some(rule=>rule.id==='lateral')&&!e.modified&&['scaption','trapT','trapY','scapStrength','shoulder','wallAngel','biceps'].includes(k))item.cue+=' Use only a clinician-approved, symptom-free position; omit if it reproduces the reported raise-related symptoms.';
    if(provocations.rules.length&&!e.modified)item.cue+=' Avoid the reported provoking movements; do not use this drill if it reproduces symptoms.';
-   chosen[k].push(item);usedNames.add(item.name);used+=item.minutes;return true;
+   chosen[k].push(item);usedNames.add(item.name);used+=item.timing.totalSeconds;return true;
  };
  // First distribute a suitable drill per objective, including later eligible alternatives.
  for(let i=0;i<uniqueKeys.length;i++){
   const k=uniqueKeys[i],pool=candidatePools[k];
-  const reserve=uniqueKeys.slice(i+1).reduce((sum,next)=>sum+(candidatePools[next].length?Math.min(...candidatePools[next].map(e=>e.minutes)):0),0);
+  const reserve=uniqueKeys.slice(i+1).reduce((sum,next)=>{const times=candidatePools[next].map(e=>prepareItem(next,e)).filter(Boolean).map(e=>e.timing.totalSeconds);return sum+(times.length?Math.min(...times):0);},0);
   if(!pool.some(e=>tryChoose(k,e,reserve)))pool.some(e=>tryChoose(k,e));
  }
+ // After each objective has a drill, give broad non-injury strength/control goals
+ // a third set where the remaining budget allows, rather than inventing minutes.
+ let addedSets=0;
+ const progress=()=>{
+  if(!canProgress)return;
+  for(const k of uniqueKeys){
+   if(!PROGRESSION_KEYS.has(k))continue;
+   for(const item of chosen[k]){
+    if(addedSets>=6||!/^2\s*[×x]\s*/.test(item.dose)||!['strength','control'].includes(item.timing.type)||item.dose.includes('if approved'))continue;
+    const nextDose=item.dose.replace(/^2(?=\s*[×x])/,'3');
+    const next=exerciseTiming({...item,dose:nextDose},k,location,cautious);
+    if(!next||used+next.totalSeconds-item.timing.totalSeconds>budget)continue;
+    used+=next.totalSeconds-item.timing.totalSeconds;item.dose=nextDose;item.timing=next;item.minutes=next.totalSeconds/60;addedSets++;
+   }
+  }
+ };
+ progress();
  // Additional volume only after every objective had its first opportunity.
  for(let i=0;i<maxCandidates&&used<budget;i++)for(const k of uniqueKeys)tryChoose(k,candidatePools[k][i]);
+ progress();
+ for(const k of uniqueKeys)for(const e of chosen[k])e.cue+=timingInstructions(e.timing);
  // For power, place jumps before fatiguing lower-body strength; keep local symptom-management first.
  const order=['biceps','scapStrength',...Object.keys(TARGETS),'shoulder','jBandCare','jBandElevatedIR','jBandElevatedER','jBandChest','jBandTriceps','forearm','hip','spine','landing','jumpPower','agility','rotationalPower','power','legs','grip','core',...Object.keys(EXTRA_GROUPS).filter(k=>!['landing','jumpPower','agility','rotationalPower'].includes(k))];
  const groups=order.filter(k=>chosen[k]?.length).map(k=>({key:k,title:LIB[k].title,exercises:chosen[k]}));
- const estimated=groups.length?used+(target===15?2:4):0;
+ const timing=groups.flatMap(g=>g.exercises).reduce((sum,e)=>({workSeconds:sum.workSeconds+e.timing.workSeconds,restSeconds:sum.restSeconds+e.timing.restSeconds,transitionSeconds:sum.transitionSeconds+e.timing.transitionSeconds}),{workSeconds:0,restSeconds:0,transitionSeconds:0});
+ timing.warmupSeconds=groups.length?warmupSeconds:0;
+ timing.totalSeconds=timing.workSeconds+timing.restSeconds+timing.transitionSeconds+timing.warmupSeconds;
+ const estimated=groups.length?Math.ceil(timing.totalSeconds/60):0;
  // Expose goal interpretation without copying the athlete's raw injury narrative into the output.
  const context={history:interpretation.history.length>0,activeSymptoms:interpretation.symptoms.length>0,restrictions:!!restrictionText,unknownProvocation:provocations.unknown};
  const movementAdjustments=provocations.rules.map(rule=>{
@@ -661,7 +724,7 @@ function buildPlan(prompt,location='home',duration=30,variation=0,audit=true){
   return {key,label:LIB[key].title+(sides.length?' ('+sides.join(' / ')+')':''),drills,status:drills.length?(chosen[key].some(e=>e.dose.includes('if approved'))?'conditional':'covered'):'deferred',
    reason:drills.length?'':candidatePools[key].some(e=>allowedName(adapt(e).name,e.code,e.modified===true))?'Duration, overlap or exercise limit':'Equipment or movement restriction'};
  });
- return {location,target,groups,estimated,unmatched:false,unavailable:groups.length===0,omitted:uniqueKeys.filter(k=>!chosen[k].length),context,movementAdjustments,coverage,injuryReview,unrecognized,underfilled:estimated>0&&target-estimated>=5};
+ return {location,target,groups,estimated,timing,unmatched:false,unavailable:groups.length===0,omitted:uniqueKeys.filter(k=>!chosen[k].length),context,movementAdjustments,coverage,injuryReview,unrecognized,underfilled:estimated>0&&target-estimated>=5};
 }
 function renderCoverage(p,section){
  const coverage=p.coverage||[],review=p.injuryReview||[],unknown=p.unrecognized||[];
@@ -684,7 +747,7 @@ function movementAdjustmentText(p){
  return (p.movementAdjustments||[]).map(a=>a.label+' — '+(a.action==='conditional alternative'?'Provoking exercise withheld; optional low-load alternative only if clinician-approved and already known to be symptom-free.':a.action==='goal deferred'?'Provoking exercise withheld; '+a.deferred.join(', ')+' deferred pending clinician-approved alternative.':'Provoking exercise withheld; use other selected movements only if approved and symptom-free.'));
 }
 function formatPlan(p){
- return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),...movementAdjustmentText(p),...(p.context?.unknownProvocation?['Unmapped provoking movement: clinician/coach must check every exercise before assigning.']:[]),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
+ return [(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target · ~'+p.estimated+' min planned','Warm-up: '+(p.target===15?2:4)+' min easy movement, as appropriate.',...p.groups.map(g=>g.title+'\n'+g.exercises.map(e=>e.name+' — '+e.dose+'\n'+e.cue).join('\n')),...movementAdjustmentText(p),...(p.context?.unknownProvocation?['Unmapped provoking movement: clinician/coach must check every exercise before assigning.']:[]),'Review with coach/PT. Use only cleared, symptom-tolerated exercises and adjust rest, load and volume.'].join('\n\n');
 }
 function publishedWorkout(p){
  if(!p||p.unmatched||p.unavailable||!['home','gym'].includes(p.location)||![15,30,45].includes(p.target)||!Number.isInteger(p.estimated)||p.estimated<=0||p.estimated>p.target||!p.groups?.length)throw Error('Generate and review a workout first.');
@@ -762,7 +825,7 @@ function editedWorkoutPayload(original,sections,estimated){
  if(body.length>20000)throw Error('Workout is too long to save.');
  return {version:1,location:original.location,target:original.target,estimated,body};
 }
-const api={editedWorkoutPayload,allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,savedWorkoutSections,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+const api={exerciseTiming,editedWorkoutPayload,allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,savedWorkoutSections,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_SAVED_WORKOUT={validSavedWorkout};
@@ -786,6 +849,7 @@ function exerciseRow(e){
  const row=node('div','dz-wb-exercise'),heading=node('div','dz-wb-exercise-heading');
  heading.append(node('strong','dz-wb-exercise-name',e.name),node('span','dz-wb-dose',e.dose));
  row.append(heading,node('p','dz-wb-exercise-cue',e.cue));
+ if(e.timing)row.append(node('p','dz-screening-help','~'+formatSeconds(e.timing.totalSeconds)+' including prescribed rest and setup'));
  return row;
 }
 function renderSavedEditor(){
@@ -936,7 +1000,8 @@ $('dz-wb-clear').addEventListener('click',()=>{if(!active())return;prompt.value=
 prompt.addEventListener('input',()=>{if(active())paintFindings();});
 function render(p){
  const section=node('section','dz-wb-plan');
- section.append(node('h3','','Recommended workout'),node('p','dz-screening-help',(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target · ~'+p.estimated+' min exercise budget including warm-up and rests'));
+ section.append(node('h3','','Recommended workout'),node('p','dz-screening-help',(p.location==='gym'?'Gym workout':'At-home workout')+' · '+p.target+' min target · ~'+p.estimated+' min planned'));
+ if(p.timing)section.append(node('p','dz-screening-help','Active exercise '+formatSeconds(p.timing.workSeconds)+' · Rest '+formatSeconds(p.timing.restSeconds)+' · Setup '+formatSeconds(p.timing.transitionSeconds)+' · Warm-up '+formatSeconds(p.timing.warmupSeconds)));
  renderCoverage(p,section);
  section.append(node('h4','','Warm-up'),node('p','dz-screening-help',(p.target===15?2:4)+' min easy movement, as appropriate.'));
  for(const [i,g] of p.groups.entries()){
@@ -951,7 +1016,7 @@ function render(p){
  if(p.context?.history)section.append(node('p','dz-screening-help','Injury history treated as background unless separately requested. Confirm current symptoms and clearance.'));
  if(p.context?.activeSymptoms)section.append(node('p','dz-screening-help','Current symptoms noted; use only clinician-approved movements and loading.'));
  if(p.context?.restrictions)section.append(node('p','dz-screening-help','Recognized restrictions applied where supported. Review every exercise against the athlete’s actual restrictions.'));
- if(p.underfilled)section.append(node('p','dz-screening-help','Fewer relevant exercises fit than the selected target duration. Do not add unrelated drills or volume just to fill time.'));
+ if(p.underfilled)section.append(node('p','dz-screening-help','This plan is shorter than the selected target based on the actual doses, rest and warm-up. Do not add unrelated drills or unapproved volume just to fill time.'));
  if(p.omitted?.length)section.append(node('p','dz-screening-help','Some matching goals did not fit the selected duration or constraints. Choose a longer session or narrow the prompt.'));
  section.append(node('p','dz-screening-help','Draft for coach/PT review. Follow the athlete’s approved restrictions, use tolerable resistance and adjust volume/rest as needed. Stop or modify movements that worsen symptoms.'));
  out.replaceChildren(section);copy.hidden=false;updateActions();
