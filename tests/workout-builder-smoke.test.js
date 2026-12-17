@@ -147,8 +147,8 @@ for(const [phrase,key] of [
  ['poor Tspine rotation','trunkRotation'],
  ['elbow cannot straighten fully','elbowExt'],
  ['limited supination','supination'],
- ['pelvic drop on single-leg stance','hipStrength'],
- ['knees collapsing in','unilateralStrength'],
+ ['pelvic drop on single-leg stance','hipStability'],
+ ['knees collapsing in','kneeStability'],
  ['poor rotational stability','coreAntiRotation'],
  ['rotational explosiveness','rotationalPower'],
  ['needs decel work','landing'],
@@ -291,3 +291,80 @@ assert.equal(source.split('section.append(exerciseRow(e))').length-1,2);
 assert.match(html,/\.dz-wb-exercise-name\{font-size:18px;font-weight:800/);
 assert.match(html,/\.dz-wb-exercise \.dz-wb-exercise-cue\{font-size:12px/);
 console.log('Workout typography: same exercise rows for draft and saved plans, legacy saved text retained, doses and safety instructions preserved.');
+
+ 
+// Stability is a distinct objective, independent of strength or mobility.
+for(const [phrase,key] of [
+ ['needs stability in scapula','wallAngel'],['needs stability in shoulders','shoulderStability'],
+ ['needs stability in right hip','hipStability'],['needs hip stability','hipStability'],
+ ['needs stability in knee','kneeStability'],['needs ankle stability','ankleStability'],
+ ['needs stability in trunk','core'],['needs stability in foot','footControl'],
+ ['needs rotational stability','coreAntiRotation'],['needs stability in single leg','singleLegStability'],
+ ['needs stability in elbow','elbowStability'],['needs stability in wrist','wristStability']
+]){
+ for(const loc of ['home','gym']){
+  const p=w.buildPlan(phrase,loc,30);
+  assert.ok(p.coverage.some(c=>c.key===key&&c.status==='covered'),phrase+' '+loc);
+  assert.ok(p.estimated<=30);
+ }
+}
+const lead=w.buildPlan('needs more stability in his lead hip','home',30);
+assert.ok(lead.coverage.some(c=>c.key==='hipStability'&&c.label.includes('lead')));
+assert.ok(flat(lead).some(e=>e.cue.includes('lead side')));
+const shared=w.buildPlan('needs stability in hips, ankles, and core','home',30);
+for(const k of ['hipStability','ankleStability','core'])assert.ok(shared.coverage.some(c=>c.key===k&&c.status==='covered'));
+const distinct=w.buildPlan('weak legs, needs knee stability, hip mobility, hip stability','home',30);
+for(const k of ['legs','kneeStability','hip','hipStability'])assert.ok(distinct.coverage.some(c=>c.key===k&&c.status==='covered'),k);
+const many='needs stability in lead hip, needs stability in trail ankle, needs knee stability, limited hip IR, weak ER, grip strength';
+const short=w.buildPlan(many,'home',15),long=w.buildPlan(many,'home',45);
+assert.equal(short.coverage.length,6);
+assert.ok(short.coverage.some(c=>c.status==='deferred'&&c.reason));
+assert.ok(short.estimated<=15);
+assert.equal(long.coverage.filter(c=>c.status==='covered').length,6);
+assert.ok(long.estimated<=45);
+const injuryAudit=w.buildPlan('Needs ankle stability, pain during single leg balance, history of ACL tear, no jumping, needs knee stability, unusual motor deficit','home',30);
+assert.equal(injuryAudit.injuryReview.length,3);
+assert.ok(injuryAudit.injuryReview.some(r=>r.kind==='symptom'&&r.applied.includes('Single-leg balance / stance')));
+assert.ok(injuryAudit.injuryReview.some(r=>r.kind==='history'));
+assert.ok(injuryAudit.injuryReview.some(r=>r.kind==='restriction'));
+assert.ok(injuryAudit.unrecognized.includes('unusual motor deficit'));
+assert.ok(!flat(injuryAudit).some(e=>/single-leg balance|jump|hop|bound/i.test(e.name)));
+assert.ok(!w.publishedWorkout(injuryAudit).body.includes('history of acl tear'));
+assert.ok(!w.publishedWorkout(injuryAudit).body.includes('unusual motor deficit'));
+assert.equal(w.buildPlan('history of ACL tear','home',30).injuryReview.length,1);
+assert.ok(w.buildPlan('improve lateral raise strength\nno lateral raises','home',30).coverage.some(c=>c.status==='deferred'));
+console.log('Stability and coverage checks passed: distinct goals, wording variants, lead/trail focus, shared lists, duration limits, injury review, restrictions and private checklist.');
+
+
+// Coach editing reuses the existing revision-safe saved-workout payload.
+const editOriginal={...w.publishedWorkout(w.buildPlan('weak legs, needs hip stability','home',30)),revision:4,savedBy:'coach',savedAt:{toDate:()=>new Date()}};
+const editParts=w.savedWorkoutSections(editOriginal.body);
+const originalNotes=editParts.filter(s=>!s.exercises).map(s=>s.text);
+const group=editParts.find(s=>s.exercises);
+group.exercises[0]={name:'Coach-selected drill',dose:'3 × 6',cue:'Controlled movement; only if approved.'};
+group.exercises.push({name:'Another drill',dose:'2 × 8',cue:'Use comfortable range.'});
+group.exercises.reverse();
+editParts.splice(editParts.findIndex(s=>s.exercises)+1,0,{title:'Custom exercises',exercises:[{name:'Custom drill — variant',dose:'2 × 15 sec',cue:'Coach cue.'}]});
+const edited=w.editedWorkoutPayload(editOriginal,editParts,28);
+assert.deepEqual(Object.keys(edited).sort(),['body','estimated','location','target','version']);
+assert.equal(edited.estimated,28);
+assert.equal(edited.target,editOriginal.target);
+assert.equal(edited.location,editOriginal.location);
+assert.ok(w.validSavedWorkout({...edited,revision:5,savedBy:'coach',savedAt:{toDate:()=>new Date()}}));
+const readBack=w.savedWorkoutSections(edited.body);
+assert.deepEqual(readBack.filter(s=>!s.exercises).map(s=>s.text),originalNotes);
+assert.ok(readBack.flatMap(s=>s.exercises||[]).some(e=>e.name==='Coach-selected drill'&&e.dose==='3 × 6'));
+assert.ok(readBack.flatMap(s=>s.exercises||[]).some(e=>e.name==='Custom drill — variant'));
+assert.equal(readBack.find(s=>s.title===group.title).exercises[0].name,'Another drill');
+const removeParts=w.savedWorkoutSections(edited.body);
+removeParts.find(s=>s.title==='Custom exercises').exercises=[];
+assert.ok(!w.editedWorkoutPayload({...editOriginal,body:edited.body},removeParts,25).body.includes('Custom drill'));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts,31));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.filter(s=>s.exercises),20));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.map(s=>s.exercises?{...s,exercises:[]}:s),20));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.map(s=>s.exercises?{...s,exercises:[{name:'',dose:'2 × 8',cue:'cue'}]}:s),20));
+assert.ok(html.includes('id="dz-wb-edit-saved" hidden'));
+assert.ok(source.includes('if(!active()||!saved||!savedLoaded||saving||editDraft)return;'));
+assert.ok(source.includes('editDraft.revision!==saved.revision'));
+assert.ok(source.includes('if((prior.exists?prior.data().revision:0)!==revision)'));
+console.log('Saved exercise editing passed: add, edit, remove, reorder, estimate, original instructions, current schema, validation and coach-only controls.');
