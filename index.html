@@ -2256,10 +2256,19 @@
   @media(max-width:560px){.dz-screening-table .dz-screening-label{min-width:138px;max-width:168px;font-size:11px}.dz-screening-table .dz-screening-group .dz-screening-label{font-size:12px}.dz-screening-assessment{width:235px;min-width:225px}.dz-screening-pair{gap:3px}}
   #dz-workload-strength[hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) #dz-workload-strength{display:none!important}
   #dz-ws-family-controls[hidden],#dz-ws-staff-controls[hidden],#dz-ws-save-row[hidden]{display:none!important}
-#dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) :is(#tab-workout-builder-btn,#panel-workout-builder),body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#dz-wb-editor,#dz-wb-withdraw){display:none!important}
+#dz-workout-builder[hidden],#dz-workout-builder [hidden],body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]):not([data-dz-role="player_parent"]) :is(#tab-workout-builder-btn,#panel-workout-builder),body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#dz-wb-editor,#dz-wb-withdraw,#dz-wb-edit-saved,.dz-wb-edit-fields){display:none!important}
 .dz-wb-saved-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#B4CDD2;font-size:12px;line-height:1.6;margin:8px 0}
 .dz-wb-saved-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .dz-wb-actions{display:flex;gap:8px;flex-wrap:wrap}
+.dz-wb-edit-fields{border:0;margin:12px 0 0;padding:0;display:grid;gap:10px;min-width:0}
+.dz-wb-edit-row{display:grid;gap:10px;padding:14px;background:#102A34;border:1px solid #39606B;border-radius:6px;min-width:0}
+.dz-wb-edit-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dz-wb-edit-row-head strong{font-size:13px;color:#B4CDD2}
+.dz-wb-edit-row-head button{font-size:12px}
+.dz-wb-edit-label{display:grid;gap:5px;color:#D7E9ED;font-size:13px;font-weight:700}
+.dz-wb-edit-label input,.dz-wb-edit-label textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:5px;font:16px Inter,sans-serif}
+.dz-wb-edit-label textarea{resize:vertical}
+.dz-wb-edit-actions{margin-top:12px}
 .dz-wb{max-width:900px}
 .dz-wb-suggestions{padding:14px 0;border-bottom:1px solid #41616C}
 .dz-wb-suggest-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -2950,7 +2959,7 @@
       <section id="dz-workout-builder" class="dz-pitch-counts-shell dz-wb" hidden aria-label="Workout">
         <div class="dz-screening-head"><div><h2 id="dz-wb-heading">Workout Builder</h2><p id="dz-wb-player"></p><p id="dz-wb-description"></p></div><span class="dz-screening-private" id="dz-wb-access"></span></div>
         <section aria-label="Current assigned workout">
-          <div class="dz-wb-saved-head"><h3>Current saved workout</h3><button type="button" class="cloud-button secondary" id="dz-wb-withdraw" hidden>Remove saved workout</button></div>
+          <div class="dz-wb-saved-head"><h3>Current saved workout</h3><div class="dz-wb-actions"><button type="button" class="cloud-button" id="dz-wb-edit-saved" hidden>Edit exercises</button><button type="button" class="cloud-button secondary" id="dz-wb-withdraw" hidden>Remove saved workout</button></div></div>
           <p class="dz-screening-help" id="dz-wb-saved-status" role="status" aria-live="polite"></p>
           <div id="dz-wb-saved-output"></div>
         </section>
