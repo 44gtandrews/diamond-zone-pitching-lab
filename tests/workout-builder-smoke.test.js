@@ -182,7 +182,7 @@ assert.ok(interpreted.goals.some(g=>g.key==='scapStrength'));
 for(const loc of ['home','gym']){
  const p=w.buildPlan(example,loc,30);
  assert.deepEqual(p.groups.map(g=>g.key),['scapStrength']);
- assert.ok(p.estimated>=26&&p.estimated<=30,'Scap strength session should use the budget: '+p.estimated);
+ assert.ok(p.estimated>=10&&p.estimated<26,'Focused session must use dose-based time instead of padding to target: '+p.estimated);
  assert.ok(flat(p).length>=6);
  assert.ok(flat(p).some(e=>e.name==='Prone Y raise'));
  assert.ok(flat(p).some(e=>e.name==='Prone T raise'));
@@ -200,7 +200,7 @@ assert.ok(activeScap.context.activeSymptoms);
 assert.ok(!flat(activeScap).some(e=>/biceps? curl|hammer curl/i.test(e.name)));
 const historyLeg=w.buildPlan('History of bicep tendinitis, weak legs','home',30);
 assert.deepEqual(historyLeg.groups.map(g=>g.key),['legs']);
-assert.ok(historyLeg.estimated>=26);
+assert.ok(historyLeg.estimated<26&&historyLeg.underfilled);
 assert.ok(w.buildPlan('History of shoulder pain, no overhead work, needs scapular strength','home',30).groups.some(g=>g.key==='scapStrength'));
 assert.ok(!flat(w.buildPlan('History of shoulder pain, no overhead work, needs scapular strength','home',30)).some(e=>/wall slide|prone y|overhead|elevated/i.test(e.name)));
 assert.ok(!flat(w.buildPlan('Current biceps tendinitis, no direct biceps loading, scapular strength','home',30)).some(e=>/biceps? isometric|biceps? curl|hammer curl/i.test(e.name)));
@@ -315,12 +315,12 @@ const shared=w.buildPlan('needs stability in hips, ankles, and core','home',30);
 for(const k of ['hipStability','ankleStability','core'])assert.ok(shared.coverage.some(c=>c.key===k&&c.status==='covered'));
 const distinct=w.buildPlan('weak legs, needs knee stability, hip mobility, hip stability','home',30);
 for(const k of ['legs','kneeStability','hip','hipStability'])assert.ok(distinct.coverage.some(c=>c.key===k&&c.status==='covered'),k);
-const many='needs stability in lead hip, needs stability in trail ankle, needs knee stability, limited hip IR, weak ER, grip strength';
+const many='needs stability in lead hip, needs stability in trail ankle, needs knee stability, limited hip IR, weak ER, grip strength\nImprove shoulder internal rotation mobility\nImprove middle trapezius strength\nImprove thoracic rotation mobility\nImprove scaption strength\nImprove lateral raise strength';
 const short=w.buildPlan(many,'home',15),long=w.buildPlan(many,'home',45);
-assert.equal(short.coverage.length,6);
+assert.equal(short.coverage.length,11);
 assert.ok(short.coverage.some(c=>c.status==='deferred'&&c.reason));
 assert.ok(short.estimated<=15);
-assert.equal(long.coverage.filter(c=>c.status==='covered').length,6);
+assert.equal(long.coverage.filter(c=>c.status==='covered').length,11);
 assert.ok(long.estimated<=45);
 const injuryAudit=w.buildPlan('Needs ankle stability, pain during single leg balance, history of ACL tear, no jumping, needs knee stability, unusual motor deficit','home',30);
 assert.equal(injuryAudit.injuryReview.length,3);
@@ -368,3 +368,41 @@ assert.ok(source.includes('if(!active()||!saved||!savedLoaded||saving||editDraft
 assert.ok(source.includes('editDraft.revision!==saved.revision'));
 assert.ok(source.includes('if((prior.exists?prior.data().revision:0)!==revision)'));
 console.log('Saved exercise editing passed: add, edit, remove, reorder, estimate, original instructions, current schema, validation and coach-only controls.');
+
+
+// Time estimates must be based on the performed prescription, not legacy fixed minutes.
+const timedRep=w.exerciseTiming({name:'Example controlled drill',dose:'2 × 8',cue:'Slow, controlled motion.'},'hipStrength','home');
+assert.equal(timedRep.workSeconds,48);
+assert.equal(timedRep.restSeconds,45);
+assert.equal(timedRep.transitionSeconds,10);
+assert.equal(timedRep.totalSeconds,103);
+const hold=w.exerciseTiming({name:'Example hold',dose:'2 × 20 sec/side',cue:'Maintain position.'},'hipStability','home');
+assert.equal(hold.workSeconds,80);
+assert.equal(hold.restSeconds,30);
+assert.equal(hold.totalSeconds,120);
+const quickTiming=w.exerciseTiming({name:'Quick mobility drill',dose:'2 × 8',cue:'Move comfortably.'},'hipIR','home');
+assert.equal(quickTiming.totalSeconds,62);
+const ranged=w.exerciseTiming({name:'Example balance',dose:'2 × 15–20 sec',cue:'Hold steady.'},'ankleStability','home');
+assert.equal(ranged.workSeconds,35);
+assert.equal(w.exerciseTiming({name:'Unknown',dose:'as tolerated'},'hipIR','home'),null);
+for(const setting of ['home','gym'])for(const d of [15,30,45]){
+ for(const prompt of ['hip mobility','weak legs, hip strength, core strength','history of biceps tendinitis, scapular strength','shoulder stability, knee stability, ankle stability, weak ER','needs explosive power']){
+  const p=w.buildPlan(prompt,setting,d);
+  assert.ok(!p.unmatched&&p.estimated<=d);
+  const all=flat(p);
+  assert.ok(all.every(e=>e.timing.totalSeconds>0&&e.cue.includes('Rest '+e.timing.restBetweenSets+' sec between sets')));
+  assert.equal(p.timing.totalSeconds,all.reduce((s,e)=>s+e.timing.totalSeconds,p.timing.warmupSeconds));
+  assert.equal(p.estimated,Math.ceil(p.timing.totalSeconds/60));
+  assert.equal(p.timing.totalSeconds,p.timing.workSeconds+p.timing.restSeconds+p.timing.transitionSeconds+p.timing.warmupSeconds);
+  assert.ok(p.timing.totalSeconds<=d*60);
+ }
+}
+const focused45=w.buildPlan('History of bicep tendinitis, needs scapular strength','home',45);
+assert.ok(focused45.estimated<30&&focused45.underfilled);
+assert.ok(flat(focused45).every(e=>e.dose.startsWith('2 ×')));
+const strength45=w.buildPlan('weak legs, hip strength, core strength','home',45);
+assert.ok(flat(strength45).some(e=>e.dose.startsWith('3 ×')));
+assert.ok(flat(strength45).filter(e=>e.dose.startsWith('3 ×')).length<=6);
+assert.ok(w.publishedWorkout(strength45).body.includes('Rest 45 sec between sets'));
+assert.ok(source.includes('Active exercise '+ "'+formatSeconds(p.timing.workSeconds)"));
+console.log('Dose-based duration checks passed: reps, holds, unilateral work, ranges, rest, setup, underfill, cautious dosing and actual budget reconciliation.');
