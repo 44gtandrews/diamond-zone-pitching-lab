@@ -334,3 +334,37 @@ assert.ok(!w.publishedWorkout(injuryAudit).body.includes('unusual motor deficit'
 assert.equal(w.buildPlan('history of ACL tear','home',30).injuryReview.length,1);
 assert.ok(w.buildPlan('improve lateral raise strength\nno lateral raises','home',30).coverage.some(c=>c.status==='deferred'));
 console.log('Stability and coverage checks passed: distinct goals, wording variants, lead/trail focus, shared lists, duration limits, injury review, restrictions and private checklist.');
+
+
+// Coach editing reuses the existing revision-safe saved-workout payload.
+const editOriginal={...w.publishedWorkout(w.buildPlan('weak legs, needs hip stability','home',30)),revision:4,savedBy:'coach',savedAt:{toDate:()=>new Date()}};
+const editParts=w.savedWorkoutSections(editOriginal.body);
+const originalNotes=editParts.filter(s=>!s.exercises).map(s=>s.text);
+const group=editParts.find(s=>s.exercises);
+group.exercises[0]={name:'Coach-selected drill',dose:'3 × 6',cue:'Controlled movement; only if approved.'};
+group.exercises.push({name:'Another drill',dose:'2 × 8',cue:'Use comfortable range.'});
+group.exercises.reverse();
+editParts.splice(editParts.findIndex(s=>s.exercises)+1,0,{title:'Custom exercises',exercises:[{name:'Custom drill — variant',dose:'2 × 15 sec',cue:'Coach cue.'}]});
+const edited=w.editedWorkoutPayload(editOriginal,editParts,28);
+assert.deepEqual(Object.keys(edited).sort(),['body','estimated','location','target','version']);
+assert.equal(edited.estimated,28);
+assert.equal(edited.target,editOriginal.target);
+assert.equal(edited.location,editOriginal.location);
+assert.ok(w.validSavedWorkout({...edited,revision:5,savedBy:'coach',savedAt:{toDate:()=>new Date()}}));
+const readBack=w.savedWorkoutSections(edited.body);
+assert.deepEqual(readBack.filter(s=>!s.exercises).map(s=>s.text),originalNotes);
+assert.ok(readBack.flatMap(s=>s.exercises||[]).some(e=>e.name==='Coach-selected drill'&&e.dose==='3 × 6'));
+assert.ok(readBack.flatMap(s=>s.exercises||[]).some(e=>e.name==='Custom drill — variant'));
+assert.equal(readBack.find(s=>s.title===group.title).exercises[0].name,'Another drill');
+const removeParts=w.savedWorkoutSections(edited.body);
+removeParts.find(s=>s.title==='Custom exercises').exercises=[];
+assert.ok(!w.editedWorkoutPayload({...editOriginal,body:edited.body},removeParts,25).body.includes('Custom drill'));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts,31));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.filter(s=>s.exercises),20));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.map(s=>s.exercises?{...s,exercises:[]}:s),20));
+assert.throws(()=>w.editedWorkoutPayload(editOriginal,editParts.map(s=>s.exercises?{...s,exercises:[{name:'',dose:'2 × 8',cue:'cue'}]}:s),20));
+assert.ok(html.includes('id="dz-wb-edit-saved" hidden'));
+assert.ok(source.includes('if(!active()||!saved||!savedLoaded||saving||editDraft)return;'));
+assert.ok(source.includes('editDraft.revision!==saved.revision'));
+assert.ok(source.includes('if((prior.exists?prior.data().revision:0)!==revision)'));
+console.log('Saved exercise editing passed: add, edit, remove, reorder, estimate, original instructions, current schema, validation and coach-only controls.');
