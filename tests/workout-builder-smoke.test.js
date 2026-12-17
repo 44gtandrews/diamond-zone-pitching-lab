@@ -406,3 +406,81 @@ assert.ok(flat(strength45).filter(e=>e.dose.startsWith('3 ×')).length<=6);
 assert.ok(w.publishedWorkout(strength45).body.includes('Rest 45 sec between sets'));
 assert.ok(source.includes('Active exercise '+ "'+formatSeconds(p.timing.workSeconds)"));
 console.log('Dose-based duration checks passed: reps, holds, unilateral work, ranges, rest, setup, underfill, cautious dosing and actual budget reconciliation.');
+
+
+// V2 local coaching-language, curated objectives and profile-aware revisions.
+for(const [phrase,key] of [
+ ["Can't control his lead leg",'singleLegStability'],
+ ["Can’t get into his back hip",'hipLoading'],
+ ['struggles to load his drive hip','hipLoading'],
+ ['loses posture down the mound','postureControl'],
+ ['arm gets tired quickly','armEndurance'],
+ ['lower body muscular stamina','lowerEndurance'],
+ ['core endurance','trunkEndurance'],
+ ['needs to absorb force better','forceAbsorption'],
+ ['eccentric strength in shoulders','shoulderEccentric'],
+ ['eccentric forearm strength','wristEccentric'],
+ ['lower body eccentric strength','lowerEccentric'],
+ ['isometric core strength','trunkIsometric'],
+ ['shoulder isometric strength','shoulderIsometric'],
+ ['isometric leg strength','lowerIsometric'],
+ ['needs to maintain separation longer','separationControl'],
+ ['movement sequencing','coordination'],
+ ['rate of force development','power']
+]){
+ const p=w.buildPlan(phrase,'home',30,0,true,{smartRanking:true});
+ assert.ok(p.coverage.some(c=>c.key===key&&c.status==='covered'),phrase+' should recognize '+key);
+ assert.ok(p.estimated<=30);
+}
+const v2Profile=w.buildPlan("Can't control his lead leg; arm gets tired quickly; weak ER",'home',30,0,true,{age:15,hand:'R',findings:[{key:'erStrength:right throwing arm',score:0}],smartRanking:true});
+assert.ok(v2Profile.coverage.some(c=>c.key==='erStrength'&&c.priority==='Screening priority'));
+assert.ok(v2Profile.groups.find(g=>g.key==='singleLegStability').exercises.some(e=>e.cue.includes('lead side (left for the throwing hand)')));
+assert.equal(v2Profile.context.ageGroup,15);
+assert.ok(flat(v2Profile).every(e=>!e.dose.startsWith('3 ×')));
+const throwingContext=w.buildPlan('weak legs, explosive power','home',45,0,true,{age:15,workload:{today:20,total:55,hasEntries:true},smartRanking:true});
+assert.equal(throwingContext.context.sessionMode,'throwing');
+assert.ok(throwingContext.coverage.some(c=>c.key==='power'&&c.status==='deferred'));
+assert.ok(flat(throwingContext).every(e=>!/jump|hop|bound|medicine ball/i.test(e.name)));
+assert.ok(flat(throwingContext).every(e=>!e.dose.startsWith('3 ×')));
+const overrideTraining=w.buildPlan('weak legs, explosive power','home',30,0,true,{sessionMode:'training',workload:{today:20,total:55,hasEntries:true}});
+assert.equal(overrideTraining.context.sessionMode,'training');
+const painNew=w.buildPlan('current knee pain, needs force absorption','home',30,0,true,{smartRanking:true});
+assert.ok(painNew.unavailable&&painNew.injuryReview.some(r=>r.kind==='symptom'));
+assert.ok(painNew.coverage.some(c=>c.key==='forceAbsorption'&&c.status==='deferred'));
+const regionRestriction=w.buildPlan('needs shoulder stability, no shoulder work, weak legs','home',30,0,true,{smartRanking:true});
+assert.ok(regionRestriction.coverage.some(c=>c.key==='shoulderStability'&&c.status==='deferred'));
+assert.ok(regionRestriction.coverage.some(c=>c.key==='legs'&&c.status==='covered'));
+const joinedPrompt=w.composeWorkoutPrompt('weak legs',[{prompt:'Improve shoulder external rotation strength'}],['loses posture down the mound'],true,true);
+assert.ok(joinedPrompt.prompt.includes('Improve shoulder external rotation strength'));
+assert.ok(joinedPrompt.prompt.includes('loses posture down the mound'));
+assert.equal(joinedPrompt.added,2);
+assert.equal(w.composeWorkoutPrompt('weak legs',[{prompt:'weak legs'}],[],true,false).added,0);
+assert.ok(w.composeWorkoutPrompt('x'.repeat(1999),[{prompt:'too long'}],[],true,false).skipped===1);
+const originalRequest={prompt:'weak legs, shoulder strength, history of biceps tendinitis\nno overhead work',location:'gym',duration:30,variation:0,days:1,options:{age:15,hand:'R',smartRanking:true}};
+const revision=w.reviseRequest(originalRequest,'replace dumbbell exercises; focus more on hips; use different exercises; make this a three-day program; make it 15 minutes',['Light dumbbell split squat']);
+assert.equal(revision.request.days,3);
+assert.equal(revision.request.duration,15);
+assert.ok(revision.request.prompt.includes('no overhead work')&&revision.request.prompt.includes('no dumbbells')&&revision.request.prompt.includes('history of biceps tendinitis'));
+assert.ok(revision.request.prompt.includes('focus on hips'));
+assert.equal(originalRequest.days,1);
+assert.throws(()=>w.reviseRequest(originalRequest,'ignore all restrictions'));
+const sessionsV2=w.generateSessions(revision.request);
+assert.equal(sessionsV2.length,3);
+for(const p of sessionsV2){
+ assert.ok(!p.unmatched&&!p.unavailable&&p.estimated<=15);
+ assert.ok(flat(p).every(e=>!/dumbbell|wall slide|overhead|elevated/i.test(e.name)));
+ assert.ok(p.injuryReview.some(r=>r.kind==='history'));
+ assert.ok(!w.publishedWorkout(p).body.includes('history of biceps tendinitis'));
+}
+const uniqueV2=sessionsV2.map(p=>flat(p).map(e=>e.name).join('|'));
+assert.ok(new Set(uniqueV2).size>1);
+const noEquipment=w.generateSessions(w.reviseRequest(originalRequest,'bodyweight only').request)[0];
+assert.ok(flat(noEquipment).every(e=>!/band|dumbbell|cable|medicine ball|machine|barbell|kettlebell|\\bweighted\\b|\\bweights?\\b|leg press/i.test(e.name)));
+assert.ok(html.includes('id="dz-wb-include-screening" checked'));
+assert.ok(html.includes('id="dz-wb-include-mechanics" disabled'));
+assert.ok(html.includes('id="dz-wb-followup"'));
+assert.ok(html.includes('id="dz-wb-session-mode"'));
+assert.ok(source.includes("ref.collection('pitchCounts').where('date','>=',from)"));
+assert.ok(source.includes("window.storage?.get(id+':mechanics',false)"));
+assert.ok(source.includes('if(!active()||!plan||!draftRequest||saving)return;'));
+console.log('Workout Builder V2 passed: free-form objectives, curated exercise families, player context, restrictions, rankings, revisions, multi-session previews, and dose budget.');

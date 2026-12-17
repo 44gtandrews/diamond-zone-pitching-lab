@@ -2286,6 +2286,15 @@
 .dz-wb-form label,.dz-wb-form legend{color:#D7E9ED;font-weight:700;font-size:13px}
 .dz-wb-form textarea,.dz-wb-form select{box-sizing:border-box;width:100%;padding:12px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:5px;font:16px Inter,sans-serif}
 .dz-wb-form textarea{resize:vertical;min-height:100px}
+.dz-wb-context,.dz-wb-followup{padding:13px;border:1px solid #39606B;border-radius:8px;background:#102A34}
+.dz-wb-context h3,.dz-wb-followup h3{font-size:16px;margin:0 0 6px;color:#ECF7F8}
+.dz-wb-context-choice{display:flex;align-items:center;gap:8px;margin-top:10px}
+.dz-wb-context-choice input{accent-color:#008c95}
+.dz-wb-followup{margin:16px 0}
+.dz-wb-followup label{display:block;color:#D7E9ED;font-size:13px;font-weight:700;margin:8px 0 6px}
+.dz-wb-revision-row{display:flex;gap:8px;flex-wrap:wrap}
+.dz-wb-revision-row input{flex:1 1 220px;box-sizing:border-box;min-width:0;padding:10px;background:#0C2027;color:#ECF6F7;border:1px solid #39606B;border-radius:5px;font:16px Inter,sans-serif}
+.dz-wb-days{margin:12px 0}
 .dz-wb-form fieldset{border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .dz-wb-form legend{margin-bottom:8px}
 .dz-wb-choice{display:flex;align-items:center;gap:10px;border:1px solid #39606B;border-radius:6px;padding:12px;cursor:pointer;background:#102A34}
@@ -2971,7 +2980,17 @@
         </section>
         <form id="dz-wb-form" class="dz-wb-form">
           <div class="dz-wb-suggest-head"><label for="dz-wb-prompt">Diagnosis, physical limitations and development goals</label><button type="button" class="cloud-button secondary" id="dz-wb-clear">Clear prompt</button></div>
-          <textarea id="dz-wb-prompt" rows="4" maxlength="2000" required></textarea>
+          <p class="dz-screening-help">Example: struggles to load back hip, loses posture, needs lead-leg stability; no jumping.</p>
+          <textarea id="dz-wb-prompt" rows="4" maxlength="2000"></textarea>
+          <div class="dz-wb-context">
+            <h3>Player context</h3>
+            <p id="dz-wb-context-status" class="dz-screening-help" role="status" aria-live="polite"></p>
+            <label class="dz-wb-context-choice"><input type="checkbox" id="dz-wb-include-screening" checked> Include latest screening deficiencies</label>
+            <label class="dz-wb-context-choice"><input type="checkbox" id="dz-wb-include-mechanics" disabled> Include active mechanical observations</label>
+            <label class="dz-wb-context-choice"><input type="checkbox" id="dz-wb-vary-saved" disabled> Prefer alternatives to the current saved workout</label>
+          </div>
+          <label for="dz-wb-session-mode">Session focus</label>
+          <select id="dz-wb-session-mode"><option value="auto">Automatic / from prompt</option><option value="training">General training</option><option value="throwing">Throwing day · lower volume</option><option value="recovery">Recovery day · lower volume</option></select>
           <fieldset><legend>Where will the athlete perform this workout?</legend>
             <label class="dz-wb-choice"><input type="radio" name="dz-wb-location" value="gym"><span><strong>Gym workout</strong><small>Machines, cables, weights and benches.</small></span></label>
             <label class="dz-wb-choice"><input type="radio" name="dz-wb-location" value="home" checked><span><strong>At-home workout</strong><small>Bodyweight, resistance bands and very light dumbbells.</small></span></label>
@@ -2980,9 +2999,15 @@
           <select id="dz-wb-duration"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option></select>
           <button type="submit" class="cloud-button">Generate workout</button>
         </form>
-        <p class="dz-screening-help">Uses a built-in exercise library and keyword matching, not an AI service. Review the athlete's PT-approved restrictions and rehabilitation stage before assigning. This tool does not diagnose or replace an individualized PT plan.</p>
+        <p class="dz-screening-help">V2 uses local coaching-language rules, player context and exercise ranking. No prompt or athlete data is sent to an AI service. Review the athlete's PT-approved restrictions and rehabilitation stage before assigning. This tool does not diagnose or replace an individualized PT plan.</p>
         <p id="dz-wb-status" class="cloud-status" role="status" aria-live="polite"></p>
         <div id="dz-wb-output" aria-live="polite"></div>
+        <section id="dz-wb-followup" class="dz-wb-followup" hidden aria-label="Revise generated workout">
+          <h3>Revise this workout</h3>
+          <p class="dz-screening-help">Keep existing goals and safety restrictions while changing focus, equipment, difficulty or session count.</p>
+          <label for="dz-wb-revision">Follow-up instruction</label>
+          <div class="dz-wb-revision-row"><input id="dz-wb-revision" type="text" maxlength="500" placeholder="e.g. Focus more on hips; no dumbbells"><button type="button" class="cloud-button" id="dz-wb-revise">Apply</button></div>
+        </section>
         <div class="dz-wb-actions"><button type="button" class="cloud-button" id="dz-wb-save" hidden>Save workout</button><button type="button" class="cloud-button secondary" id="dz-wb-copy" hidden>Copy workout</button></div>
         </div>
       </section>
