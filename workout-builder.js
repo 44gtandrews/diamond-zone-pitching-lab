@@ -713,7 +713,7 @@ function validSavedWorkout(d){
 // unfamiliar legacy content intact as plain text rather than dropping instructions.
 function savedWorkoutSections(body){
  const sections=[];
- const groupTitles=new Set(Object.values(LIB).map(g=>g.title));
+ const groupTitles=new Set([...Object.values(LIB).map(g=>g.title),'Custom exercises']);
  for(const part of String(body??'').split('\n\n')){
   if(!part.trim())continue;
   const lines=part.split('\n');
@@ -731,24 +731,55 @@ function savedWorkoutSections(body){
  }
  return sections;
 }
-const api={allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,savedWorkoutSections,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
+// Re-serialize edited exercise rows without changing the saved-workout schema or
+// discarding legacy text, symptom restrictions, warm-up or safety instructions.
+function editedWorkoutPayload(original,sections,estimated){
+ if(!validSavedWorkout(original)||!Array.isArray(sections))throw Error('Reload the saved workout before editing.');
+ if(!Number.isInteger(estimated)||estimated<1||estimated>original.target)throw Error('Estimated duration must be between 1 and '+original.target+' minutes.');
+ const originalNotes=savedWorkoutSections(original.body).filter(s=>!s.exercises).map(s=>s.text);
+ const editedNotes=sections.filter(s=>!s.exercises).map(s=>s.text);
+ if(originalNotes.length!==editedNotes.length||originalNotes.some((t,i)=>t!==editedNotes[i]))throw Error('Original workout instructions must be preserved.');
+ const titles=new Set([...Object.values(LIB).map(g=>g.title),'Custom exercises']);
+ const line=(v,max)=>{
+  const result=String(v??'').replace(/[\r\n]+/g,' ').trim();
+  if(!result||result.length>max)throw Error('Each exercise needs a name, dose and instructions within the field limits.');
+  return result;
+ };
+ let count=0;
+ const parts=sections.map(s=>{
+  if(!s.exercises)return s.text;
+  if(!titles.has(s.title)||!Array.isArray(s.exercises))throw Error('Invalid exercise group.');
+  if(!s.exercises.length)return '';
+  return s.title+'\n'+s.exercises.map(e=>{
+   count++;
+   const name=line(e.name,200),dose=line(e.dose,120),cue=line(e.cue,1000);
+   if(dose.includes(' — '))throw Error('Use a different separator in the dose (for example, a comma or slash).');
+   return name+' — '+dose+'\n'+cue;
+  }).join('\n');
+ }).filter(Boolean);
+ if(count<1)throw Error('Keep at least one exercise in the workout.');
+ const body=parts.join('\n\n');
+ if(body.length>20000)throw Error('Workout is too long to save.');
+ return {version:1,location:original.location,target:original.target,estimated,body};
+}
+const api={editedWorkoutPayload,allowedRole,canViewWorkout,publishedWorkout,validSavedWorkout,savedWorkoutSections,buildPlan,interpretCoachingText,movementProvocations,formatPlan,suggestionsFrom,addPrompts,removePrompt,promptSelected,TARGETS,MOBILITY_KEYS,FORCE_KEYS,JBANDS,EXPANDED_BANK};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 if(typeof document==='undefined')return;
 window.DZ_SAVED_WORKOUT={validSavedWorkout};
 const $=id=>document.getElementById(id),root=$('dz-workout-builder'),tab=$('tab-workout-builder-btn');
 if(!root||!tab)return;
 const form=$('dz-wb-form'),prompt=$('dz-wb-prompt'),duration=$('dz-wb-duration'),out=$('dz-wb-output'),copy=$('dz-wb-copy'),status=$('dz-wb-status');
-let playerId=null,plan=null,playerHand='',findings=[],generation=0,workoutVariation=0,lastWorkoutKey='',saved=null,savedLoaded=false,saving=false;
-const editor=$('dz-wb-editor'),saveButton=$('dz-wb-save'),withdrawButton=$('dz-wb-withdraw'),savedOutput=$('dz-wb-saved-output'),savedStatus=$('dz-wb-saved-status');
+let playerId=null,plan=null,playerHand='',findings=[],generation=0,workoutVariation=0,lastWorkoutKey='',saved=null,savedLoaded=false,saving=false,editDraft=null;
+const editor=$('dz-wb-editor'),saveButton=$('dz-wb-save'),withdrawButton=$('dz-wb-withdraw'),editButton=$('dz-wb-edit-saved'),savedOutput=$('dz-wb-saved-output'),savedStatus=$('dz-wb-saved-status');
 const suggestStatus=$('dz-wb-suggest-status'),suggestList=$('dz-wb-suggest-list'),addAll=$('dz-wb-add-all');
 const permitted=()=>window.DZ_AUTHORIZED===true&&allowedRole(window.DZ_ROLE);
 const viewable=(id=playerId)=>window.DZ_AUTHORIZED===true&&canViewWorkout(window.DZ_ROLE,window.DZ_PARENT_PLAYER_ID,id);
 const active=()=>permitted()&&viewable()&&!!playerId;
 window.DZ_WORKOUT_BUILDER_CAN_VIEW=viewable;
 function node(tag,cls,value){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;}
-function updateActions(){saveButton.hidden=!active()||!plan;saveButton.disabled=saving||!savedLoaded;withdrawButton.hidden=!active()||!saved;withdrawButton.disabled=saving||!savedLoaded;}
+function updateActions(){saveButton.hidden=!active()||!plan||!!editDraft;saveButton.disabled=saving||!savedLoaded;withdrawButton.hidden=!active()||!saved||!!editDraft;withdrawButton.disabled=saving||!savedLoaded;editButton.hidden=!active()||!saved||!!editDraft;editButton.disabled=saving||!savedLoaded;editor.hidden=!active()||!!editDraft;const fields=savedOutput.querySelector('.dz-wb-edit-fields');if(fields)fields.disabled=saving||!active();}
 function clearOutput(){plan=null;out.replaceChildren();copy.hidden=true;status.textContent='';updateActions();}
-function reset(){generation++;workoutVariation=0;lastWorkoutKey='';playerId=null;playerHand='';findings=[];saved=null;savedLoaded=false;saving=false;editor.hidden=true;savedOutput.replaceChildren();savedStatus.textContent='Open this tab to load the assigned workout.';suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
+function reset(){generation++;workoutVariation=0;lastWorkoutKey='';playerId=null;playerHand='';findings=[];saved=null;savedLoaded=false;saving=false;editDraft=null;editor.hidden=true;savedOutput.replaceChildren();savedStatus.textContent='Open this tab to load the assigned workout.';suggestList.replaceChildren();suggestStatus.textContent='Open this tab to load screening findings.';addAll.disabled=true;root.hidden=true;tab.style.display='none';form.reset();$('dz-wb-player').textContent='';clearOutput();}
 function onPlayer(p){reset();if(!p?.id||p.inactive===true||!viewable(p.id))return;playerId=p.id;editor.hidden=!active();if(active())playerHand=window.DZ_MOVEMENT_SCREENING?.effectiveHand(p)||'';$('dz-wb-player').textContent=p.name||'Player';$('dz-wb-heading').textContent=active()?'Workout Builder':'My Workout';$('dz-wb-description').textContent=active()?'Generate and review a workout, then save it to the athlete’s profile.':'Your current coach-assigned workout.';$('dz-wb-access').textContent=active()?'COACH EDITING':'VIEW ONLY';tab.textContent=active()?'Workout Builder':'Workout';root.hidden=false;tab.style.display='';}
 function savedRef(id){return window.DZ_SESSIONS_DB.collection('players').doc(id).collection('savedWorkouts').doc('current');}
 function exerciseRow(e){
@@ -757,12 +788,60 @@ function exerciseRow(e){
  row.append(heading,node('p','dz-wb-exercise-cue',e.cue));
  return row;
 }
+function renderSavedEditor(){
+ if(!active()||!editDraft||!saved)return;
+ const draft=editDraft;
+ savedOutput.replaceChildren();
+ const section=node('section','dz-wb-plan'),fields=node('fieldset','dz-wb-edit-fields');
+ section.append(node('h3','','Edit saved workout'),node('p','dz-screening-help','Update exercise names, sets/reps, instructions or the exercise list. Recheck clearance and duration before saving.'));
+ const button=(label,action,secondary=true)=>{
+  const b=node('button','cloud-button'+(secondary?' secondary':''),label);b.type='button';
+  b.addEventListener('click',()=>{if(active()&&!saving&&editDraft===draft)action();});return b;
+ };
+ const field=(label,value,max,change,multiline=false)=>{
+  const wrap=node('label','dz-wb-edit-label'),input=node(multiline?'textarea':'input','');
+  wrap.append(node('span','',label));input.value=value;input.maxLength=max;input.required=true;
+  if(multiline)input.rows=2;else input.type='text';
+  input.addEventListener('input',()=>{if(active()&&!saving&&editDraft===draft)change(input.value);});wrap.append(input);return wrap;
+ };
+ const estimated=node('label','dz-wb-edit-label'),minutes=node('input','');
+ estimated.append(node('span','','Updated estimated duration (max '+saved.target+' min)'));minutes.type='number';minutes.min='1';minutes.max=String(saved.target);minutes.step='1';minutes.required=true;minutes.value=String(draft.estimated);
+ minutes.addEventListener('input',()=>{if(active()&&!saving&&editDraft===draft)draft.estimated=minutes.value===''?NaN:Number(minutes.value);});
+ estimated.append(minutes);fields.append(estimated);
+ const blank=()=>({name:'',dose:'',cue:''});
+ for(const group of draft.sections){
+  if(!group.exercises){fields.append(node('p','dz-wb-saved-text',group.text));continue;}
+  fields.append(node('h4','dz-wb-group-title',group.title));
+  for(const [i,e] of group.exercises.entries()){
+   const row=node('div','dz-wb-edit-row'),head=node('div','dz-wb-edit-row-head'),actions=node('div','dz-wb-actions');
+   head.append(node('strong','','Exercise '+(i+1)));
+   const up=button('Move up',()=>{[group.exercises[i-1],group.exercises[i]]=[group.exercises[i],group.exercises[i-1]];renderSavedEditor();});
+   up.disabled=i===0;
+   const down=button('Move down',()=>{[group.exercises[i+1],group.exercises[i]]=[group.exercises[i],group.exercises[i+1]];renderSavedEditor();});
+   down.disabled=i===group.exercises.length-1;
+   actions.append(up,down,button('Remove',()=>{group.exercises.splice(i,1);renderSavedEditor();}));
+   head.append(actions);row.append(head,field('Exercise name',e.name,200,v=>e.name=v),field('Sets / reps / time',e.dose,120,v=>e.dose=v),field('Instructions',e.cue,1000,v=>e.cue=v,true));fields.append(row);
+  }
+  fields.append(button('Add exercise to '+group.title,()=>{group.exercises.push(blank());renderSavedEditor();}));
+ }
+ const actions=node('div','dz-wb-actions dz-wb-edit-actions');
+ if(!draft.sections.some(g=>g.title==='Custom exercises'))actions.append(button('Add custom exercise',()=>{
+  const group={title:'Custom exercises',exercises:[blank()]};
+  let at=draft.sections.findLastIndex(s=>s.exercises);
+  if(at<0)at=draft.sections.length>1?0:-1;
+  draft.sections.splice(at+1,0,group);renderSavedEditor();
+ }));
+ actions.append(button('Save changes',()=>{publishOrWithdraw(false,true).catch(e=>{if(active()&&editDraft===draft)savedStatus.textContent=String(e.message||e);});},false),
+  button('Cancel',()=>{editDraft=null;paintSaved();}));
+ fields.append(actions);section.append(fields);savedOutput.append(section);updateActions();
+}
 function paintSaved(){
  savedOutput.replaceChildren();updateActions();
  if(!savedLoaded)return;
  if(!saved){savedStatus.textContent=active()?'No workout has been saved to this profile yet.':'No workout assigned yet. Check back after your coach saves one.';return;}
  const d=saved;
  savedStatus.textContent='Last saved '+d.savedAt.toDate().toLocaleString();
+ if(editDraft&&active()){renderSavedEditor();return;}
  const section=node('section','dz-wb-plan');
  section.append(node('h3','',d.location==='gym'?'Gym workout':'At-home workout'),node('p','dz-screening-help',d.target+' min target · ~'+d.estimated+' min estimated'));
  for(const part of savedWorkoutSections(d.body)){
@@ -784,13 +863,14 @@ async function loadSaved(id,token){
   saved=doc.exists?doc.data():null;savedLoaded=true;paintSaved();
  }catch(e){if(current()){saved=null;savedLoaded=false;updateActions();savedStatus.textContent='Unable to load the assigned workout. Reopen this tab to retry.';}}
 }
-async function publishOrWithdraw(remove=false){
- if(!active()||saving||!savedLoaded||(!remove&&!plan)||!window.DZ_SESSIONS_DB)return;
+async function publishOrWithdraw(remove=false,edit=false){
+ if(!active()||saving||!savedLoaded||(!remove&&!plan&&!edit)||!window.DZ_SESSIONS_DB)return;
+ if(edit?(!editDraft||!saved||editDraft.revision!==saved.revision):!!editDraft)return;
  if(remove&&!saved)return;
  const id=playerId,token=generation,revision=saved?.revision||0;
  const current=()=>active()&&id===playerId&&token===generation;
- if(saved&&!window.confirm(remove?'Remove the current workout from this athlete’s account?':'Replace this athlete’s current saved workout?'))return;
- const payload=remove?null:publishedWorkout(plan);
+ if(saved&&!edit&&!window.confirm(remove?'Remove the current workout from this athlete’s account?':'Replace this athlete’s current saved workout?'))return;
+ const payload=remove?null:edit?editedWorkoutPayload(saved,editDraft.sections,editDraft.estimated):publishedWorkout(plan);
  saving=true;updateActions();savedStatus.textContent=remove?'Removing workout…':'Saving workout…';
  try{
   const db=window.DZ_SESSIONS_DB,target=savedRef(id),user=firebase.auth().currentUser;
@@ -803,10 +883,15 @@ async function publishOrWithdraw(remove=false){
    if(remove)tx.delete(target);
    else tx.set(target,{...payload,revision:revision+1,savedBy:user.uid,savedAt:firebase.firestore.FieldValue.serverTimestamp()});
   });
-  if(current()){await loadSaved(id,token);if(current()&&savedLoaded)status.textContent=remove?'Workout removed from athlete view.':'Workout saved. The athlete and linked parent can now view it.';}
+  if(current()){if(edit)editDraft=null;await loadSaved(id,token);if(current()&&savedLoaded){status.textContent=remove?'Workout removed from athlete view.':'Workout saved. The athlete and linked parent can now view it.';if(edit)savedStatus.textContent='Changes saved · '+saved.savedAt.toDate().toLocaleString();}}
  }catch(e){if(current()){savedStatus.textContent='Save/remove failed: '+String(e.message||e);}}
  finally{if(current()){saving=false;updateActions();}}
 }
+editButton.addEventListener('click',()=>{
+ if(!active()||!saved||!savedLoaded||saving||editDraft)return;
+ editDraft={revision:saved.revision,estimated:saved.estimated,sections:savedWorkoutSections(saved.body)};
+ renderSavedEditor();
+});
 saveButton.addEventListener('click',()=>{publishOrWithdraw().catch(e=>{if(active())status.textContent=String(e.message||e);});});
 withdrawButton.addEventListener('click',()=>{publishOrWithdraw(true).catch(e=>{if(active())status.textContent=String(e.message||e);});});
 function paintFindings(){
@@ -827,7 +912,7 @@ function paintFindings(){
 }
 async function open(id){
  if(!viewable(id)||id!==playerId||!window.DZ_SESSIONS_DB)return;
- if(saving)return;
+ if(saving||editDraft)return;
  const token=++generation;
  const savedTask=loadSaved(id,token);
  if(!active()){await savedTask;return;}
