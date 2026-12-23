@@ -37,8 +37,8 @@ assert.match(cloud,/catch\(error\)\{console\.warn\('Last login timestamp could n
 assert.match(cloud,/db\.collection\('userLogins'\)\.get\(\)\.catch/);
 assert.match(cloud,/const loginByEmail=new Map\(/);
 assert.match(cloud,/loginByEmail\.get\(doc\.id\)\?\.authTimeSeconds/);
-assert.match(cloud,/loginValue\.textContent=logins/);
-assert.match(cloud,/:'Temporarily unavailable';/);
+assert.match(cloud,/cell\(logins\?formatLastSignIn\(loginSeconds\):'Temporarily unavailable'/);
+assert.match(cloud,/cell\(activity\?formatLastActive\(activeByEmail\.get\(doc\.id\)\?\.lastActiveAt\):'Temporarily unavailable'/);
 assert.match(cloud,/function formatLastSignIn\(authTimeSeconds\)/);
 assert.match(cloud,/new Date\(authTimeSeconds\*1000\)/);
 assert.match(cloud,/timeZone:'America\/New_York'/);
@@ -70,10 +70,10 @@ const safeFormat=makeFormatter(brokenIntl,{warn:()=>{}});
 assert.equal(safeFormat(Date.parse('2026-10-30T12:34:00Z')/1000),
   '2026-10-30 12:34 UTC');
 
-assert.match(cloud,/textContent='LAST LOGIN'/);
-assert.match(cloud,/textContent=logins/);
+assert.match(html,/data-account-sort="login">Last login/);
+assert.match(cloud,/row\.dataset\.login=Number\.isSafeInteger\(loginSeconds\)/);
 assert.match(cloud,/return 'Not recorded yet'/);
-assert.match(html,/\.dz-account-last-login/);
+assert.match(html,/\.dz-account-table \.dz-account-time/);
 assert.match(html,/Last Login uses Firebase’s verified sign-in timestamp/);
 assert.match(html,/Eastern time/);
 assert.match(html,/id="cloud-allowlist"/);
@@ -99,7 +99,7 @@ assert.match(cloud,/document\.addEventListener\('keydown',observeActivity/);
 assert.match(cloud,/document\.addEventListener\('visibilitychange',observeActivity/);
 assert.match(cloud,/db\.collection\('userActivity'\)\.doc\(session\.email\)/);
 assert.match(cloud,/tx\.set\(ref,\{email:session\.email,uid:session\.uid,lastActiveAt:firebase\.firestore\.FieldValue\.serverTimestamp\(\)\}\)/);
-assert.match(cloud,/textContent='LAST ACTIVE'/);
+assert.match(html,/data-account-sort="activity">Last active/);
 assert.match(cloud,/formatLastActive\(activeByEmail\.get\(doc\.id\)\?\.lastActiveAt\)/);
 assert.match(html,/Last Active has no historical backfill/);
 assert.match(html,/id="cloud-refresh-activity"/);
@@ -107,3 +107,18 @@ const activityFormat=new Function('Intl','console',formatterSource+'\nreturn for
 assert.equal(activityFormat(null),'Not recorded yet');
 assert.equal(activityFormat({toMillis:()=>Date.parse('2026-01-14T12:34:00Z')}),winter);
 console.log('Last active: independent timestamps, remembered sessions, visible interaction, server write throttle, role privacy, no backfill.');
+
+/* The account list is now a sortable table. Preserve access safeguards and
+   ensure controls remain tied to the same stored account and player role. */
+assert.match(html,/<tbody id="cloud-allowlist"><\/tbody>/);
+for(const column of ['email','role','player','state','login','activity'])
+  assert.ok(html.includes('data-account-sort="'+column+'"'),column+' must be sortable');
+assert.match(html,/id="dz-admin-clear-filters"/);
+assert.match(cloud,/row\.dataset\.search=\[doc\.id,linkedName,roleName/);
+assert.match(cloud,/row\.dataset\.activity=Number\.isFinite\(activeMillis\)/);
+assert.match(cloud,/if\(mine\)continue;/);
+assert.match(cloud,/await saveAccountRole\(doc,picker\.select\.value,picker\.linked\.value\)/);
+assert.match(cloud,/await requirePermissionRules\(\);\s*if\(d\.role==='admin' && d\.active/);
+assert.match(cloud,/if\(!show\)row\._dzCloseEditor\?\.\(\)/);
+assert.match(cloud,/aria-sort/);
+console.log('Compact admin account table: all timestamp, sorting, filtering and role protections preserved.');
