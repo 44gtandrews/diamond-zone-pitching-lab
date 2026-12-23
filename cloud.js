@@ -1517,63 +1517,69 @@
       }
       for(const doc of entriesApproved){
         const d=doc.data(),mine=doc.id===emailKey(activeUser.email);
-        const statusText=d.active?'Active':'Disabled';
         const linkedName=d.role==='player_parent'
           ? (PLAYERS[d.playerId]?.name || 'No linked player') : '';
-        const li=coachCard(doc.id,mine?'Your account · Permission changes disabled':'Account permissions',[]);
-        li.classList.add('dz-account-row');
-        li.dataset.role=d.role||'unknown';
-        li.dataset.state=d.active?'active':'disabled';
-        li.dataset.search=[doc.id,linkedName,(ROLE_LABELS[d.role]||d.role)].join(' ').toLowerCase();
-        const badgeRow=document.createElement('div');badgeRow.className='dz-account-badges';
-        const roleBadge=document.createElement('span');roleBadge.className='dz-account-badge dz-role-badge';
-        roleBadge.textContent=ROLE_LABELS[d.role]||d.role||'Unassigned';
-        const accessBadge=document.createElement('span');
-        accessBadge.className='dz-account-badge'+(d.active?'':' dz-account-disabled');
-        accessBadge.textContent=statusText;
-        badgeRow.append(roleBadge,accessBadge);
-        if(d.manualVerifiedUid){const badge=document.createElement('span');badge.className='dz-account-badge';badge.textContent='Manually verified identity';badgeRow.append(badge);}
-        li.querySelector('.dz-coach-detail').append(badgeRow);
-        const lastLogin=document.createElement('div');
-        lastLogin.className='dz-account-last-login';
-        const loginLabel=document.createElement('span');
-        loginLabel.textContent='LAST LOGIN';
-        const loginValue=document.createElement('strong');
-        loginValue.textContent=logins
-          ?formatLastSignIn(loginByEmail.get(doc.id)?.authTimeSeconds)
-          :'Temporarily unavailable';
-        lastLogin.append(loginLabel,loginValue);
-        const lastActive=document.createElement('div');
-        lastActive.className='dz-account-last-login dz-account-last-active';
-        const activeLabel=document.createElement('span');
-        activeLabel.textContent='LAST ACTIVE';
-        const activeValue=document.createElement('strong');
-        activeValue.textContent=activity?formatLastActive(activeByEmail.get(doc.id)?.lastActiveAt):'Temporarily unavailable';
-        lastActive.append(activeLabel,activeValue);
-        li.querySelector('.dz-coach-detail').append(lastLogin,lastActive);
-        if(d.role==='player_parent'){
-          const relation=document.createElement('div');relation.className='dz-coach-meta';
-          relation.textContent='Linked player: '+linkedName;
-          li.querySelector('.dz-coach-detail').append(relation);
+        const roleName=ROLE_LABELS[d.role]||d.role||'Unassigned';
+        const loginSeconds=loginByEmail.get(doc.id)?.authTimeSeconds;
+        const activeMillis=activeByEmail.get(doc.id)?.lastActiveAt?.toMillis?.();
+        const row=document.createElement('tr');row.className='dz-account-row';
+        row.dataset.role=d.role||'unknown';
+        row.dataset.state=d.active?'active':'disabled';
+        row.dataset.email=doc.id;
+        row.dataset.player=linkedName;
+        row.dataset.roleName=roleName;
+        row.dataset.login=Number.isSafeInteger(loginSeconds)&&loginSeconds>0?String(loginSeconds):'';
+        row.dataset.activity=Number.isFinite(activeMillis)&&activeMillis>0?String(activeMillis):'';
+        row.dataset.search=[doc.id,linkedName,roleName,d.active?'active':'disabled',d.manualVerifiedUid?'manually verified identity':''].join(' ').toLowerCase();
+        function cell(value,cls=''){
+          const td=document.createElement('td');td.className=cls;td.textContent=value;row.append(td);return td;
         }
-        if(!mine){
+        const identity=cell(doc.id,'dz-account-email');
+        if(mine||d.manualVerifiedUid){
+          const meta=document.createElement('span');meta.className='dz-account-meta';
+          meta.textContent=[mine?'Your account':null,d.manualVerifiedUid?'Manually verified identity':null].filter(Boolean).join(' · ');
+          identity.append(meta);
+        }
+        cell(roleName);
+        cell(linkedName||'—',linkedName?'':'dz-account-missing');
+        const statusCell=cell('');
+        const status=document.createElement('span');
+        status.className='dz-account-status'+(d.active?'':' is-disabled');
+        status.textContent=d.active?'Active':'Disabled';statusCell.append(status);
+        cell(logins?formatLastSignIn(loginSeconds):'Temporarily unavailable','dz-account-time'+(row.dataset.login?'':' dz-account-missing'));
+        cell(activity?formatLastActive(activeByEmail.get(doc.id)?.lastActiveAt):'Temporarily unavailable','dz-account-time'+(row.dataset.activity?'':' dz-account-missing'));
+        const actions=cell(mine?'Protected':'',mine?'dz-account-missing':'');
+        list.append(row);
+        if(mine)continue;
+        const edit=document.createElement('button');edit.type='button';edit.className='cloud-button secondary';
+        edit.textContent='Edit';edit.setAttribute('aria-label','Edit account '+doc.id);edit.setAttribute('aria-expanded','false');
+        actions.append(edit);
+        const editor=document.createElement('tr');editor.className='dz-account-editor';editor.hidden=true;
+        const slot=document.createElement('td');slot.colSpan=7;editor.append(slot);list.append(editor);
+        row._dzAccountEditor=editor;
+        row._dzCloseEditor=()=>{
+          editor.hidden=true;slot.replaceChildren();edit.textContent='Edit';edit.setAttribute('aria-expanded','false');
+        };
+        edit.addEventListener('click',()=>{
+          if(!editor.hidden){row._dzCloseEditor();return;}
+          for(const other of list.querySelectorAll('.dz-account-row')){
+            if(other!==row)other._dzCloseEditor?.();
+          }
           const picker=rolePicker(d.role,d.playerId);
-          const save=document.createElement('button');
-          save.className='cloud-button';save.type='button';save.textContent='Save role';
+          const save=document.createElement('button');save.className='cloud-button';save.type='button';save.textContent='Save role';
           save.addEventListener('click',async()=>{
             save.disabled=true;
             try{await saveAccountRole(doc,picker.select.value,picker.linked.value);await listCoaches();}
             catch(e){notify($('cloud-request-status'),friendly(e),true);}
             finally{save.disabled=false;}
           });
-          const toggle=document.createElement('button');
-          toggle.className='cloud-button secondary';toggle.type='button';
+          const toggle=document.createElement('button');toggle.className='cloud-button secondary';toggle.type='button';
           toggle.textContent=d.active?'Disable access':'Reinstate';
           toggle.addEventListener('click',async()=>{
             toggle.disabled=true;
             try{
               await requirePermissionRules();
-              if(d.role==='admin' && d.active && 
+              if(d.role==='admin' && d.active &&
                 !window.confirm('Disable emergency administrator '+doc.id+'?'))return;
               await doc.ref.update({active:!d.active,
                 updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
@@ -1581,12 +1587,15 @@
             }catch(e){notify($('cloud-request-status'),friendly(e),true);}
             finally{toggle.disabled=false;}
           });
-          picker.controls.append(save,toggle);
-          li.appendChild(picker.controls);
-        }
-        list.appendChild(li);
+          const cancel=document.createElement('button');cancel.type='button';cancel.className='cloud-button secondary';cancel.textContent='Cancel';
+          cancel.addEventListener('click',()=>{row._dzCloseEditor();edit.focus();});
+          picker.controls.append(save,toggle,cancel);
+          slot.replaceChildren(picker.controls);editor.hidden=false;
+          edit.textContent='Close';edit.setAttribute('aria-expanded','true');picker.select.focus();
+        });
       }
-      if(!entriesApproved.length)list.appendChild(emptyCoachRow('No approved accounts yet.'));
+      const empty=document.createElement('tr');empty.className='dz-account-empty';empty.id='dz-account-empty';
+      const emptyCell=document.createElement('td');emptyCell.colSpan=7;empty.append(emptyCell);list.append(empty);
       filterAccounts();
       notify($('cloud-request-status'),'Account permissions refreshed.');
     }catch(e){
@@ -1594,23 +1603,54 @@
       pending.appendChild(emptyCoachRow('Check that updated Firestore rules are deployed.'));
     }
   }
+  let accountSortKey='email',accountSortDirection=1;
   function filterAccounts(){
     const search=$('dz-admin-account-search').value.trim().toLowerCase();
     const role=$('dz-admin-role-filter').value,status=$('dz-admin-account-status').value;
-    const rows=Array.from($('cloud-allowlist').querySelectorAll('li.dz-account-row'));
+    const list=$('cloud-allowlist'),rows=Array.from(list.querySelectorAll('tr.dz-account-row'));
+    const key=accountSortKey==='role'?'roleName':accountSortKey;
+    const numeric=key==='login'||key==='activity';
+    rows.sort((a,b)=>{
+      const av=a.dataset[key]||'',bv=b.dataset[key]||'';
+      // Unknown timestamps/empty links always go last, independent of direction.
+      if(Boolean(av)!==Boolean(bv))return av?-1:1;
+      const order=numeric?Number(av)-Number(bv):av.localeCompare(bv,undefined,{sensitivity:'base'});
+      return (order*accountSortDirection)||a.dataset.email.localeCompare(b.dataset.email);
+    });
     let visible=0;
-    for(const li of rows){
-      const show=(!search||li.dataset.search.includes(search))
-        &&(role==='all'||li.dataset.role===role)
-        &&(status==='all'||li.dataset.state===status);
-      li.style.display=show?'':'none';
-      if(show)visible++;
+    for(const row of rows){
+      const show=(!search||row.dataset.search.includes(search))
+        &&(role==='all'||row.dataset.role===role)
+        &&(status==='all'||row.dataset.state===status);
+      row.hidden=!show;
+      if(!show)row._dzCloseEditor?.();
+      else visible++;
+      list.append(row);
+      if(row._dzAccountEditor)list.append(row._dzAccountEditor);
     }
+    const empty=$('dz-account-empty');
+    if(empty){empty.hidden=visible!==0;empty.firstElementChild.textContent=rows.length?'No accounts match these filters.':'No approved accounts yet.';list.append(empty);}
     $('dz-admin-filter-count').textContent='Showing '+visible+' of '+rows.length+' accounts';
+    for(const button of document.querySelectorAll('[data-account-sort]')){
+      const selected=button.dataset.accountSort===accountSortKey;
+      if(selected)button.closest('th').setAttribute('aria-sort',accountSortDirection===1?'ascending':'descending');
+      else button.closest('th').removeAttribute('aria-sort');
+      button.querySelector('span').textContent=selected?(accountSortDirection===1?'↑':'↓'):'↕';
+    }
   }
   $('dz-admin-account-search').addEventListener('input',filterAccounts);
   $('dz-admin-role-filter').addEventListener('change',filterAccounts);
   $('dz-admin-account-status').addEventListener('change',filterAccounts);
+  $('dz-admin-clear-filters').addEventListener('click',()=>{
+    $('dz-admin-account-search').value='';$('dz-admin-role-filter').value='all';$('dz-admin-account-status').value='all';filterAccounts();
+  });
+  for(const button of document.querySelectorAll('[data-account-sort]')){
+    button.addEventListener('click',()=>{
+      const key=button.dataset.accountSort;
+      accountSortDirection=accountSortKey===key?-accountSortDirection:['login','activity'].includes(key)?-1:1;
+      accountSortKey=key;filterAccounts();
+    });
+  }
   window.DZ_REFRESH_COACH_REQUESTS=()=>listCoaches();
   $('cloud-refresh-requests').addEventListener('click',()=>listCoaches());
   $('cloud-refresh-activity').addEventListener('click',()=>listCoaches());
