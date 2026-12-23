@@ -1792,28 +1792,45 @@
     border:1px solid #3B5863;border-radius:4px;padding:9px 11px;font:550 12px Inter,sans-serif;
   }
   .dz-admin-filter-count{margin:12px 0 4px;font:550 11px Inter,sans-serif;color:#ABC6CC;}
-  #view-admin #admin-panel .dz-coach-list>li.dz-account-row{display:grid;grid-template-columns:minmax(175px,1fr) minmax(270px,1.35fr);align-items:center;gap:14px;padding:15px 12px;border-bottom:1px solid #294550;}
-  #view-admin .dz-account-row .dz-coach-email{font:750 13px/1.5 Inter,sans-serif;color:#F3FAFB;overflow-wrap:anywhere;}
-  #view-admin .dz-account-row .dz-coach-meta{font:550 11px/1.6 Inter,sans-serif;color:#A6C0C6;}
-  .dz-account-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 5px;}
-  .dz-account-badge{font:750 10px Inter,sans-serif;padding:5px 7px;border-radius:3px;border:1px solid #3C5963;color:#D9ECEF;background:#1B333D;}
-  .dz-account-badge.dz-role-badge{border-color:#008c95;color:#E6F9FA;background:#113941;}
-  .dz-account-badge.dz-account-disabled{color:#F2C2B4;border-color:#765253;background:#36262A;}
-  #view-admin .dz-account-row .dz-role-controls{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:0;background:none;border:none;}
-  #view-admin .dz-account-row .dz-role-controls label{font:600 11px Inter,sans-serif;color:#B4CDD2;}
-  #view-admin .dz-account-row .dz-role-select{flex:1 1 140px;max-width:230px;min-height:40px;}
-  #view-admin .dz-account-row .dz-linked-player{flex:1 1 145px;min-width:145px;max-width:270px;min-height:40px;}
-  #view-admin .dz-account-row .dz-role-controls button{flex:0 0 auto;min-height:39px;white-space:nowrap;}
-  @media(max-width:1000px){#view-admin .dz-admin-role-summary{grid-template-columns:repeat(2,minmax(0,1fr));}
-    #view-admin #admin-panel .dz-coach-list>li.dz-account-row{grid-template-columns:1fr;}
+  /* A dense, accessible spreadsheet-style admin account table. */
+  #view-admin .dz-account-table-scroll{max-width:100%;max-height:min(66vh,690px);overflow:auto;border:1px solid #34515B;border-radius:6px;margin:7px 0 12px;overscroll-behavior:contain;scrollbar-color:#427783 #10252D;}
+  #view-admin .dz-account-table{width:100%;min-width:1010px;border-collapse:separate;border-spacing:0;font:550 12px/1.4 Inter,sans-serif;color:#E8F4F6;table-layout:auto;}
+  #view-admin .dz-account-table thead th{position:sticky;top:0;z-index:2;background:#17363F;text-align:left;white-space:nowrap;padding:8px 10px;border-bottom:1px solid #4B737D;color:#D2E8EB;font-weight:700;}
+  #view-admin .dz-account-table th button{border:0;background:none;color:inherit;font:inherit;padding:3px 0;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;}
+  #view-admin .dz-account-table th button span{color:#8EB3BB;font-size:12px;}
+  #view-admin .dz-account-table th[aria-sort] button span{color:#63E4E7;}
+  #view-admin .dz-account-table td{padding:8px 10px;border-bottom:1px solid #294550;vertical-align:middle;white-space:nowrap;background:#10252D;}
+  #view-admin .dz-account-table tr.dz-account-row:nth-of-type(even) td{background:#142D35;}
+  #view-admin .dz-account-table tr.dz-account-row:hover td{background:#193944;}
+  #view-admin .dz-account-table tr[hidden]{display:none!important;}
+  #view-admin .dz-account-table td.dz-account-email{font-weight:700;min-width:194px;max-width:280px;overflow-wrap:anywhere;white-space:normal;}
+  #view-admin .dz-account-table .dz-account-meta{display:block;color:#A7C4CA;font-size:10px;font-weight:500;margin-top:2px;}
+  #view-admin .dz-account-table .dz-account-time{font-variant-numeric:tabular-nums;font-size:11px;color:#C0D7DC;}
+  #view-admin .dz-account-table .dz-account-missing{color:#8AA9B2;}
+  #view-admin .dz-account-status{display:inline-flex;gap:5px;align-items:center;font-size:11px;font-weight:750;color:#A4E6CD;}
+  #view-admin .dz-account-status::before{content:'';width:7px;height:7px;border-radius:50%;background:#47C99C;}
+  #view-admin .dz-account-status.is-disabled{color:#E7B4A8;}
+  #view-admin .dz-account-status.is-disabled::before{background:#D68B7C;}
+  #view-admin .dz-account-table .cloud-button{min-height:30px;padding:5px 10px;font-size:11px;white-space:nowrap;}
+  #view-admin .dz-account-editor td{background:#17343D!important;padding:10px 13px;white-space:normal;}
+  #view-admin .dz-account-editor .dz-role-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:0;background:none;padding:0;margin:0;}
+  #view-admin .dz-account-editor .dz-role-controls label{font:650 11px Inter,sans-serif;color:#C2DBE0;}
+  #view-admin .dz-account-editor .dz-role-select,#view-admin .dz-account-editor .dz-linked-player{min-height:33px;max-width:270px;min-width:150px;flex:1 1 150px;}
+  #view-admin .dz-account-table .dz-account-empty td{text-align:center;padding:20px;color:#ABC6CC;}
+  #view-admin .dz-account-time-help{font:550 11px Inter,sans-serif;color:#A7C4CA;margin:5px 0 8px;}
+  #view-admin .dz-account-time-help summary{cursor:pointer;}
+  #view-admin .dz-account-results{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0;}
+  #view-admin .dz-account-results .dz-admin-filter-count{margin:0;}
+  #view-admin .dz-account-results .cloud-button{min-height:28px;padding:4px 9px;font-size:11px;}
+  #view-admin #admin-panel .dz-admin-account-filters input,#view-admin #admin-panel .dz-admin-account-filters select{min-height:36px;padding:6px 9px;}
+  #view-admin .dz-access-stat{padding:8px 11px;}
+  #view-admin .dz-access-stat strong{font-size:21px;}
+  #view-admin .dz-access-stat span{margin-top:1px;}
+  @media(max-width:1000px){#view-admin .dz-admin-role-summary{grid-template-columns:repeat(2,minmax(0,1fr));}}
+  @media(max-width:580px){#view-admin .dz-admin-account-filters{grid-template-columns:1fr 1fr;gap:8px;}
+    #view-admin .dz-admin-account-filters label:first-child{grid-column:1/-1;}
+    #view-admin .dz-account-table-scroll{max-height:64vh;}
   }
-  @media(max-width:580px){#view-admin .dz-admin-account-filters{grid-template-columns:1fr;}
-    #view-admin #admin-panel .dz-coach-list>li.dz-account-row{padding:15px 10px;}
-    #view-admin .dz-account-row .dz-role-controls{display:grid;grid-template-columns:1fr 1fr;}
-    #view-admin .dz-account-row .dz-role-controls>label,#view-admin .dz-account-row .dz-role-controls>select{grid-column:1/-1;max-width:none;width:100%;}
-    #view-admin .dz-account-row .dz-role-controls button{width:100%;font-size:12px;min-width:0;}
-  }
-
 
   /* High-visibility player-directory return, above the profile identity. */
   #view-player .dz-player-back-row{
@@ -2662,9 +2679,22 @@
           </select>
         </label>
       </div>
-      <p class="dz-admin-filter-count" id="dz-admin-filter-count" role="status"></p>
-      <p class="cloud-help dz-last-login-help">Last Login uses Firebase’s verified sign-in timestamp. Last Active records visible portal visits and interactions, including remembered sessions, at most once every five minutes per account. Both use Eastern time. Last Active has no historical backfill and shows “Not recorded yet” until the next recorded visit or interaction. Refresh activity to reload these timestamps.</p>
-      <ul id="cloud-allowlist" class="dz-coach-list" aria-label="Approved user accounts and roles"></ul>
+      <div class="dz-account-results"><p class="dz-admin-filter-count" id="dz-admin-filter-count" role="status"></p><button class="cloud-button secondary" id="dz-admin-clear-filters" type="button">Clear filters</button></div>
+      <details class="dz-account-time-help"><summary>About activity timestamps (Eastern time)</summary><p class="cloud-help dz-last-login-help">Last Login uses Firebase’s verified sign-in timestamp. Last Active records visible portal visits and interactions, including remembered sessions, at most once every five minutes per account. Both use Eastern time. Last Active has no historical backfill and shows “Not recorded yet” until the next recorded visit or interaction. Refresh activity to reload these timestamps.</p></details>
+      <div class="dz-account-table-scroll" tabindex="0" aria-label="Scrollable approved accounts table">
+        <table class="dz-account-table" aria-label="Approved user accounts and roles">
+          <thead><tr>
+            <th scope="col" aria-sort="ascending"><button type="button" data-account-sort="email">Email <span aria-hidden="true">↑</span></button></th>
+            <th scope="col"><button type="button" data-account-sort="role">Role <span aria-hidden="true">↕</span></button></th>
+            <th scope="col"><button type="button" data-account-sort="player">Linked player <span aria-hidden="true">↕</span></button></th>
+            <th scope="col"><button type="button" data-account-sort="state">Status <span aria-hidden="true">↕</span></button></th>
+            <th scope="col"><button type="button" data-account-sort="login">Last login <span aria-hidden="true">↕</span></button></th>
+            <th scope="col"><button type="button" data-account-sort="activity">Last active <span aria-hidden="true">↕</span></button></th>
+            <th scope="col">Manage</th>
+          </tr></thead>
+          <tbody id="cloud-allowlist"></tbody>
+        </table>
+      </div>
       <p class="cloud-status" id="cloud-request-status" role="status"></p>
       </section>
       <section id="dz-admin-inactive" class="dz-inactive-panel" aria-labelledby="cloud-inactive-heading">
