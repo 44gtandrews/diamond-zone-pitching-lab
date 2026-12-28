@@ -118,11 +118,11 @@ function merge(existing,incoming){
 }
 function newPlayerFields(){
  const playerName=$('session-player-name').value.trim(),age=$('session-player-age').value,affiliation=$('session-player-affiliation').value;
- if(!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(playerName)||!age)throw Error('Enter player name and age group.');
+ if(!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(playerName)||!dzLevelFields(age))throw Error('Enter player name and classification.');
  if(!['internal','external'].includes(affiliation))throw Error('Choose Internal or External.');
  const hand=$('session-player-hand').value;
  if(!['','L','R'].includes(hand))throw Error('Choose a valid pitching handedness.');
- return {name:playerName,ageLabel:age==='Coach'?'Coach / Adult':age+'U',ageNum:age==='Coach'?28:Number(age),affiliation,...(hand?{screeningHand:hand}:{})};
+ return {name:playerName,...dzLevelFields(age),affiliation,...(hand?{screeningHand:hand}:{})};
 }
 $('session-create-manual').onclick=async()=>{
  if(creatingManual||mode!=='new'||!window.DZ_AUTHORIZED||!window.DZ_IS_ADMIN||!db||!user)return;

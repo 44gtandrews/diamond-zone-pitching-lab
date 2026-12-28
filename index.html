@@ -2544,7 +2544,7 @@
     <div class="dz-home-layout">
       <main class="dz-home-roster">
         <div class="dz-directory-tools">
-          <div id="dz-age-filters" class="dz-age-filters" role="group" aria-label="Filter by age group"></div>
+          <div id="dz-age-filters" class="dz-age-filters" role="group" aria-label="Filter by classification"></div>
           <div class="dz-directory-view-tools">
             <div class="dz-directory-mode-switch" role="group" aria-label="Directory view">
               <button type="button" id="dz-directory-arsenal-view" class="dz-directory-mode active" aria-pressed="true">Pitch Arsenal</button>
@@ -2573,7 +2573,7 @@
           <div class="roster" id="dz-external-roster"></div>
           <p id="dz-external-empty" class="cloud-help" style="display:none;">No external players yet.</p>
         </div>
-        <p id="dz-search-empty" class="cloud-help dz-search-empty" style="display:none;">No pitchers match your search or age filter.</p>
+        <p id="dz-search-empty" class="cloud-help dz-search-empty" style="display:none;">No pitchers match your search or classification filter.</p>
         </div>
         <section id="dz-roster-error" class="dz-roster-error" role="alert" style="display:none;">
           <strong>Could not load the player directory</strong>
@@ -2763,7 +2763,7 @@
 <div id="cloud-edit-overlay" class="dz-edit-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="cloud-edit-title">
   <div class="dz-edit-dialog">
     <h2 class="admin-title" id="cloud-edit-title">Edit Pitcher Profile</h2>
-    <p class="cloud-help">Update their name, age group or program affiliation. Moving External to Internal (or vice versa) keeps their six-digit ID, sessions, pitching data and coach notes.</p>
+    <p class="cloud-help">Update their name, classification or program affiliation. Moving External to Internal (or vice versa) keeps their six-digit ID, sessions, pitching data and coach notes.</p>
     <form id="cloud-edit-form" class="cloud-form">
       <label>Player name<input id="cloud-edit-name" type="text" required minlength="2" maxlength="100" autocomplete="off"></label>
       <label>Program affiliation
@@ -2772,12 +2772,12 @@
           <option value="external">External · Lessons / other teams</option>
         </select>
       </label>
-      <label>Age group
+      <label>Classification
         <select id="cloud-edit-age" required>
           <option value="10">10U</option><option value="11">11U</option><option value="12">12U</option>
           <option value="13">13U</option><option value="14">14U</option><option value="15">15U</option>
           <option value="16">16U</option><option value="17">17U</option><option value="18">18U</option>
-          <option value="Coach">Coach / Adult</option>
+          <option value="College">College</option><option value="Pro">Pro</option><option value="Coach">Coach / Adult</option>
         </select>
       </label>
       <div class="cloud-actions">
@@ -3311,6 +3311,29 @@ function getTypeSummary(player){
 const PLAYERS = {};
 
 // Generated from the Firestore roster on each load; legacy profiles default to Internal.
+// Named levels share the integer field required by Firestore. Zero means age unspecified.
+const dzLevels = [
+  ...Array.from({length:9},(_,i)=>({value:String(i+10),ageNum:i+10,ageLabel:(i+10)+'U'})),
+  {value:'College',ageNum:0,ageLabel:'College'},
+  {value:'Pro',ageNum:0,ageLabel:'Pro'},
+  {value:'Coach',ageNum:28,ageLabel:'Coach / Adult'}
+];
+function dzLevelFields(value){
+  const level=dzLevels.find(entry=>entry.value===value);
+  return level ? {ageNum:level.ageNum,ageLabel:level.ageLabel} : null;
+}
+function dzLevelValue(player){
+  if(['College','Pro'].includes(player.ageLabel))return player.ageLabel;
+  return player.ageNum===28 || /coach|adult/i.test(player.ageLabel||'')?'Coach':String(player.ageNum);
+}
+function dzLevelKey(player){
+  const value=dzLevelValue(player);
+  return /^\d+$/.test(value)?value+'u':value.toLowerCase();
+}
+const dzLevelKeys=dzLevels.map(dzLevelKey);
+function dzLevelLabel(key){
+  return dzLevels[dzLevelKeys.indexOf(key)]?.ageLabel || key.toUpperCase();
+}
 const ROSTER_GROUPS = [];
 const EXTERNAL_PLAYER_IDS = [];
 const dzIsExternal = player => player?.affiliation==='external';
@@ -3372,7 +3395,7 @@ function dzBuildAgeFilters(){
   if(!holder)return;
   const keys=ROSTER_GROUPS.map(group=>group.containerId.replace(/^roster-/,''));
   if(DZ_SELECTED_AGE!=='all' && !keys.includes(DZ_SELECTED_AGE))DZ_SELECTED_AGE='all';
-  const targets=[['all','All ages'],...keys.map(key=>[key,key==='coach'?'Coach':key.toUpperCase()])];
+  const targets=[['all','All groups'],...keys.map(key=>[key,dzLevelLabel(key)])];
   holder.replaceChildren();
   for(const [key,label] of targets){
     const button=document.createElement('button');
@@ -3530,7 +3553,7 @@ async function renderHome(){
           return `<span class="dz-usage-item" style="--dz-pitch-color:${cssColor(p.key)}" title="${dzEscapeText(p.name)} — ${dzEscapeText(label)} — ${mph} (${dzEscapeText(veloScope)})"><span class="dz-usage-dot" style="background:${cssColor(p.key)}"></span><span class="dz-pitch-name">${dzEscapeText(p.name)}</span> <strong class="dz-usage-grade${assigned?'':' dz-usage-grade--unset'}"${gradeStyle}>${label}</strong><span class="dz-usage-velo">${mph}</span></span>`;
         }).join('');
       const searchKey=dzEscapeText((player.name+' '+(player.ageLabel||'')).toLowerCase());
-      const ageKey=player.ageNum===28?'coach':String(player.ageNum)+'u';
+      const ageKey=dzLevelKey(player);
       const affiliation=player.affiliation==='external'?'Lesson':'Program';
       return `<a class="player-row" data-player-id="${dzEscapeText(id)}" data-search="${searchKey}" data-age="${ageKey}" href="${dzEscapeText(player.publicId?window.DZ_LINK_FOR(player):'#'+encodeURIComponent(id))}">
         <div class="dz-roster-person">
@@ -4375,7 +4398,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
       <label class="dz-import-name">Player name<input id="session-player-name" maxlength="100" autocomplete="off" placeholder="First Last"></label>
       <label>Program affiliation<select id="session-player-affiliation" required><option value="internal">Internal · DiamondZone program</option><option value="external">External · Lessons / other teams</option></select></label>
       <label>Pitching handedness<select id="session-player-hand"><option value="">Unknown / detect from report</option><option value="R">Right (RHP)</option><option value="L">Left (LHP)</option></select></label>
-      <label>Age group<select id="session-player-age"><option value="">Select group</option><option value="10">10U</option><option value="11">11U</option><option value="12">12U</option><option value="13">13U</option><option value="14">14U</option><option value="15">15U</option><option value="16">16U</option><option value="17">17U</option><option value="18">18U</option><option value="Coach">Coach / Adult</option></select></label>
+      <label>Classification<select id="session-player-age"><option value="">Select group</option><option value="10">10U</option><option value="11">11U</option><option value="12">12U</option><option value="13">13U</option><option value="14">14U</option><option value="15">15U</option><option value="16">16U</option><option value="17">17U</option><option value="18">18U</option><option value="College">College</option><option value="Pro">Pro</option><option value="Coach">Coach / Adult</option></select></label>
       </div>
     </div>
     <section class="dz-import-section dz-import-upload" aria-labelledby="session-upload-heading">

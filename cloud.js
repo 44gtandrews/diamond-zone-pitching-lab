@@ -277,24 +277,19 @@
 
     const byAge=new Map();
     for(const player of programPlayers){
-      const coach=player.ageNum===28 || /coach|adult/i.test(player.ageLabel||'');
-      const age=coach?'coach':String(player.ageNum)+'u';
+      const age=dzLevelKey(player);
       if(!byAge.has(age))byAge.set(age,[]);
       byAge.get(age).push(player.id);
     }
     const container=$('dz-internal-groups');
     container.replaceChildren();
-    const ages=[...byAge.keys()].sort((a,b)=>{
-      if(a==='coach')return 1;
-      if(b==='coach')return -1;
-      return Number.parseInt(a,10)-Number.parseInt(b,10);
-    });
+    const ages=[...byAge.keys()].sort((a,b)=>dzLevelKeys.indexOf(a)-dzLevelKeys.indexOf(b));
     for(const key of ages){
       const ids=byAge.get(key),section=document.createElement('section');
       section.className='group';
       const title=document.createElement('h2');
       title.className='group-title';
-      const label=key==='coach'?'Coach / Adult':Number.parseInt(key,10)+'U';
+      const label=dzLevelLabel(key);
       title.append(document.createTextNode(label+' '));
       const count=document.createElement('span');
       count.className='group-count';count.textContent=ids.length+' pitcher'+(ids.length===1?'':'s');
@@ -616,7 +611,7 @@
     if(!player)return;
     editingPlayer=player.id;
     $('cloud-edit-name').value=player.name;
-    $('cloud-edit-age').value=/coach|adult/i.test(player.ageLabel)?'Coach':String(player.ageNum);
+    $('cloud-edit-age').value=dzLevelValue(player);
     $('cloud-edit-affiliation').value=player.affiliation==='external'?'external':'internal';
     notify($('cloud-edit-status'),'');
     editOverlay.style.display='flex';
@@ -638,10 +633,11 @@
     if(!/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(name)){
       notify($('cloud-edit-status'),'Enter a valid player name (2–100 letters, spaces or basic punctuation).',true);return;
     }
-    if(age!=='Coach' && (!/^\d{2}$/.test(age)||Number(age)<10||Number(age)>18)){
-      notify($('cloud-edit-status'),'Select a valid age group.',true);return;
+    const level=dzLevelFields(age);
+    if(!level){
+      notify($('cloud-edit-status'),'Select a valid classification.',true);return;
     }
-    const changes={name,ageNum:age==='Coach'?28:Number(age),ageLabel:age==='Coach'?'Coach / Adult':age+'U',
+    const changes={name,...level,
       affiliation,updatedBy:activeUser.email,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
     const btn=$('cloud-edit-save');btn.disabled=true;
     try{
