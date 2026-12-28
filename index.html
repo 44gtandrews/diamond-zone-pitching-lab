@@ -2414,6 +2414,32 @@
     .dz-import-manual{align-items:stretch;flex-direction:column;gap:12px;padding:14px}
     #session-create-manual,#session-read{width:100%;min-height:46px}
   }
+
+/* Compact portal lists: shared density, separators and navigation controls. */
+.dz-list-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;color:var(--ink-soft);font:500 11px Inter,sans-serif}
+.dz-list-tools input,.dz-list-tools select{min-width:0;max-width:100%;background:#0C2027;color:#ECF6F7;border:1px solid #41616C;border-radius:4px;padding:7px 9px;font:inherit}
+.dz-list-tools input{flex:1 1 140px}
+.dz-list-filtered{display:none!important}
+#view-home .player-row{min-height:48px;padding:8px 10px;gap:9px}
+#view-home .dz-roster-person{gap:2px}
+#view-home .dz-pitch-usage{gap:5px 10px}
+#view-home .dz-usage-item{gap:2px;min-width:64px}
+.dz-roster-columns{padding:7px 10px}
+.dz-coach-list{gap:0;border:1px solid var(--line-strong);border-radius:4px}
+.dz-coach-list li{padding:8px 10px;gap:6px;border:0;border-bottom:1px solid var(--line);border-radius:0}
+.dz-coach-list li:last-child{border-bottom:0}
+.dz-coach-list button{padding:5px 9px;min-height:32px}
+.dz-coach-meta{margin-top:2px}
+.note-list{gap:4px}
+.note-box textarea{min-height:48px}
+.dz-day-list{gap:2px}
+.dz-screening-library-item{padding:7px 10px;gap:3px;margin:2px 0;border-radius:3px}
+.dz-screening-library-title{font-size:13px}
+.dz-screening-library-meta{font-size:11px}
+.dz-wb-exercise{padding:8px 2px}
+.dz-wb-exercise .dz-wb-exercise-cue{margin-top:3px}
+.table-card table th,.table-card table td,.dz-ws-history-table th,.dz-ws-history-table td{padding-top:6px;padding-bottom:6px}
+@media(max-width:600px){.dz-coach-list button{min-height:40px}.dz-list-tools input,.dz-list-tools select{font-size:16px}.note-box textarea{min-height:56px}}
 </style>
 </head>
 <body>
@@ -4423,5 +4449,46 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
 <script src="./directory-weekly-counts.js"></script>
 <script src="./registration-policy.js"></script>
 <script src="./cloud.js"></script>
+<script>
+(() => {
+  // Search/sort navigation lists only; never reorder editable exercise, note,
+  // screening matrix or pitch-log rows whose positions carry meaning.
+  const targets='.roster,.dz-coach-list,#dz-day-list';
+  const states=new WeakMap();
+  function setup(list){
+    if(states.has(list))return;
+    const bar=document.createElement('div');bar.className='dz-list-tools';
+    const search=document.createElement('input');search.type='search';search.placeholder='Search list';search.setAttribute('aria-label','Search '+(list.getAttribute('aria-label')||'list'));
+    const sort=document.createElement('select');sort.setAttribute('aria-label','Sort list');
+    for(const [value,label] of [['original','Default order'],['asc','Name A–Z'],['desc','Name Z–A']]){const option=document.createElement('option');option.value=value;option.textContent=label;sort.append(option);}
+    const count=document.createElement('span');count.setAttribute('aria-live','polite');
+    bar.append(search,sort,count);list.before(bar);
+    let original=[],busy=false;
+    const rows=()=>Array.from(list.children).filter(el=>el.matches('a.player-row,li:not(.dz-empty-requests),button'));
+    const label=el=>(el.querySelector('.player-name,.dz-coach-email')||el).textContent.trim();
+    function apply(reorder=false){
+      if(busy)return;
+      busy=true;
+      const current=rows();
+      original=original.filter(el=>current.includes(el));
+      for(const el of current)if(!original.includes(el))original.push(el);
+      const query=search.value.trim().toLowerCase();
+      let shown=0;
+      for(const el of current){const match=!query||el.textContent.toLowerCase().includes(query);el.classList.toggle('dz-list-filtered',!match);if(match)shown++;}
+      if(reorder){const ordered=sort.value==='original'?original.slice():original.slice().sort((a,b)=>label(a).localeCompare(label(b),undefined,{sensitivity:'base'})*(sort.value==='asc'?1:-1));if(ordered.some((el,i)=>el!==current[i]))for(const el of ordered)list.append(el);}
+      count.textContent=shown+' / '+current.length;bar.hidden=current.length<2&&!query;
+      busy=false;
+    }
+    states.set(list,{apply});
+    search.addEventListener('input',()=>apply());
+    sort.addEventListener('change',()=>apply(true));
+    new MutationObserver(()=>apply(sort.value!=='original')).observe(list,{childList:true});
+    apply();
+  }
+  function scan(){document.querySelectorAll(targets).forEach(setup);}
+  scan();
+  new MutationObserver(records=>{if(records.some(r=>Array.from(r.addedNodes).some(n=>n.nodeType===1&&(n.matches(targets)||n.querySelector(targets)))))scan();}).observe(document.body,{childList:true,subtree:true});
+})();
+</script>
 </body>
 </html>
