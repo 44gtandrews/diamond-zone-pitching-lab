@@ -2518,7 +2518,7 @@
       <div class="dz-head-copy">
         <p class="facility">Player management</p>
         <h1 class="page-title">Player Directory</h1>
-        <p class="page-sub">DiamondZone program and lesson pitchers, with scouting grades and velocities.</p>
+        <p class="page-sub">Internal and External pitchers, with scouting grades and velocities.</p>
       </div>
       <div class="dz-home-actions">
         <button type="button" class="dz-scale-link" id="dz-scroll-scale">20–80 scale <span aria-hidden="true">↗</span></button>
@@ -2768,7 +2768,7 @@
       <label>Program affiliation
         <select id="cloud-edit-affiliation" required>
           <option value="internal">Internal · DiamondZone program</option>
-          <option value="external">External · Lessons / other teams</option>
+          <option value="external">External</option>
         </select>
       </label>
       <label>Classification
@@ -3546,11 +3546,11 @@ async function renderHome(){
         }).join('');
       const searchKey=dzEscapeText((player.name+' '+(player.ageLabel||'')).toLowerCase());
       const ageKey=dzLevelKey(player);
-      const affiliation=player.affiliation==='external'?'Lesson':'Program';
+      const affiliation=dzIsExternal(player)?'':' · Program';
       return `<a class="player-row" data-player-id="${dzEscapeText(id)}" data-search="${searchKey}" data-age="${ageKey}" href="${dzEscapeText(player.publicId?window.DZ_LINK_FOR(player):'#'+encodeURIComponent(id))}">
         <div class="dz-roster-person">
           <span class="player-name">${dzEscapeText(player.name)}</span>
-          <span class="dz-roster-meta">${dzEscapeText(player.ageLabel||'')} · ${affiliation}</span>
+          <span class="dz-roster-meta">${dzEscapeText(player.ageLabel||'')}${affiliation}</span>
           ${dzNoTrackman(player)?'':`<span class="dz-roster-velo-scope">${dzEscapeText(veloScope)}</span>`}
         </div>
         <div class="dz-pitch-usage" aria-label="${player.summaryOnly?'Pitch-type averages; usage unavailable':'Pitches ordered by usage'} with age-based scouting grades and average velocity (${dzEscapeText(veloScope)})">${usage||(dzNoTrackman(player)?'<span class="player-blurb">No TrackMan data yet</span>':'<span class="player-blurb">No pitches displayed</span>')}</div>
@@ -4329,7 +4329,7 @@ async function showPlayer(id){
   document.getElementById('dz-profile-hand-save').disabled=!handEdit;
   document.getElementById('dz-profile-hand-status').textContent='';
   document.getElementById('player-sub').textContent = 'Pitcher · ' + player.ageLabel +
-    ' · ' + (dzIsExternal(player)?'External lessons':'Internal program');
+    ' · ' + (dzIsExternal(player)?'External':'Internal program');
   const hasCode = DZ_SIX_DIGITS.test(String(player.publicId||''));
   document.getElementById('player-public-id').textContent=hasCode?'Player ID: '+player.publicId:'Player ID pending administrator assignment';
   document.getElementById('player-copy-link').disabled=!hasCode;
@@ -4388,7 +4388,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
       <h3 class="dz-import-section-title">Player details</h3>
       <div class="cloud-form" id="session-new-fields" style="display:none;">
       <label class="dz-import-name">Player name<input id="session-player-name" maxlength="100" autocomplete="off" placeholder="First Last"></label>
-      <label>Program affiliation<select id="session-player-affiliation" required><option value="internal">Internal · DiamondZone program</option><option value="external">External · Lessons / other teams</option></select></label>
+      <label>Program affiliation<select id="session-player-affiliation" required><option value="internal">Internal · DiamondZone program</option><option value="external">External</option></select></label>
       <label>Pitching handedness<select id="session-player-hand"><option value="">Unknown / detect from report</option><option value="R">Right (RHP)</option><option value="L">Left (LHP)</option></select></label>
       <label>Classification<select id="session-player-age"><option value="">Select group</option><option value="10">10U</option><option value="11">11U</option><option value="12">12U</option><option value="13">13U</option><option value="14">14U</option><option value="15">15U</option><option value="16">16U</option><option value="17">17U</option><option value="18">18U</option><option value="College">College</option><option value="Pro">Pro</option><option value="Coach">Coach / Adult</option></select></label>
       </div>
