@@ -264,29 +264,19 @@
       String(a.name||'').localeCompare(String(b.name||''),undefined,{sensitivity:'base'})||
       String(a.id||'').localeCompare(String(b.id||''));
   }
-  function sortGroups() {
-    // Existing players without an affiliation are Internal. Inactive players are archived.
-    const active=Object.values(PLAYERS).filter(p=>p.inactive!==true);
-    const programPlayers=active.filter(p=>p.affiliation!=='external');
-    const lessonPlayers=active.filter(p=>p.affiliation==='external');
-    programPlayers.sort(byLastName);
-    lessonPlayers.sort(byLastName);
-    EXTERNAL_PLAYER_IDS.length=0;
-    EXTERNAL_PLAYER_IDS.push(...lessonPlayers.map(p=>p.id));
-    ROSTER_GROUPS.length=0;
-
+  function buildRosterGroups(tab,players) {
     const byAge=new Map();
-    for(const player of programPlayers){
+    for(const player of players.sort(byLastName)){
       const age=dzLevelKey(player);
       if(!byAge.has(age))byAge.set(age,[]);
       byAge.get(age).push(player.id);
     }
-    const container=$('dz-internal-groups');
+    const container=$('dz-'+tab+'-groups');
     container.replaceChildren();
     const ages=[...byAge.keys()].sort((a,b)=>dzLevelKeys.indexOf(a)-dzLevelKeys.indexOf(b));
     for(const key of ages){
       const ids=byAge.get(key),section=document.createElement('section');
-      section.className='group';
+      section.className='group';section.dataset.level=key;
       const title=document.createElement('h2');
       title.className='group-title';
       const label=dzLevelLabel(key);
@@ -295,11 +285,20 @@
       count.className='group-count';count.textContent=ids.length+' pitcher'+(ids.length===1?'':'s');
       title.append(count);
       const roster=document.createElement('div');
-      roster.className='roster';roster.id='roster-'+key;
+      roster.className='roster';roster.id=tab+'-roster-'+key;
       section.append(title,roster);
       container.appendChild(section);
-      ROSTER_GROUPS.push({containerId:roster.id,ids});
+      ROSTER_GROUPS.push({tab,key,containerId:roster.id,ids});
     }
+  }
+  function sortGroups() {
+    // Existing players without an affiliation are Internal. Inactive players are archived.
+    const active=Object.values(PLAYERS).filter(p=>p.inactive!==true);
+    const programPlayers=active.filter(p=>p.affiliation!=='external');
+    const lessonPlayers=active.filter(p=>p.affiliation==='external');
+    ROSTER_GROUPS.length=0;
+    buildRosterGroups('internal',programPlayers);
+    buildRosterGroups('external',lessonPlayers);
 
     $('dz-internal-count').textContent=String(programPlayers.length);
     $('dz-external-count').textContent=String(lessonPlayers.length);

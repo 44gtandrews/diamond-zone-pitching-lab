@@ -105,8 +105,6 @@
   .dz-directory-count{font:700 11px Inter,sans-serif;border-radius:20px;padding:3px 7px;background:#25424A;color:#D7E9EC;margin-left:5px;}
   .dz-directory-tab.active .dz-directory-count{background:#008c95;color:#FFFFFF;}
   .dz-directory-description{margin-top:16px;margin-bottom:4px;}
-  #dz-directory-external .roster{margin-top:20px;}
-  #dz-directory-external .roster:empty{display:none;}
   @media(max-width:480px){.dz-directory-tab{font-size:18px;padding:9px 13px}.dz-usage-item{gap:4px}.dz-pitch-usage{column-gap:11px}}
 
   .dz-profile-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
@@ -2416,6 +2414,7 @@
   }
 
 /* Compact portal lists: shared density, separators and navigation controls. */
+.group .dz-list-tools[hidden]{display:none}
 .dz-list-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;color:var(--ink-soft);font:500 11px Inter,sans-serif}
 .dz-list-tools input,.dz-list-tools select{min-width:0;max-width:100%;background:#0C2027;color:#ECF6F7;border:1px solid #41616C;border-radius:4px;padding:7px 9px;font:inherit}
 .dz-list-tools input{flex:1 1 140px}
@@ -2570,7 +2569,7 @@
           <p id="dz-internal-empty" class="cloud-help" style="display:none;">No internal players yet.</p>
         </div>
         <div id="dz-directory-external" role="tabpanel" aria-labelledby="dz-directory-external-tab" style="display:none;">
-          <div class="roster" id="dz-external-roster"></div>
+          <div id="dz-external-groups"></div>
           <p id="dz-external-empty" class="cloud-help" style="display:none;">No external players yet.</p>
         </div>
         <p id="dz-search-empty" class="cloud-help dz-search-empty" style="display:none;">No pitchers match your search or classification filter.</p>
@@ -3335,7 +3334,6 @@ function dzLevelLabel(key){
   return dzLevels[dzLevelKeys.indexOf(key)]?.ageLabel || key.toUpperCase();
 }
 const ROSTER_GROUPS = [];
-const EXTERNAL_PLAYER_IDS = [];
 const dzIsExternal = player => player?.affiliation==='external';
 let DZ_DIRECTORY_TAB='internal';
 window.DZ_SET_DIRECTORY_TAB=function(tab){
@@ -3343,7 +3341,7 @@ window.DZ_SET_DIRECTORY_TAB=function(tab){
   const external=DZ_DIRECTORY_TAB==='external';
   document.getElementById('dz-directory-internal').style.display=external?'none':'block';
   document.getElementById('dz-directory-external').style.display=external?'block':'none';
-  document.getElementById('dz-age-filters').style.display=external?'none':'flex';
+  dzBuildAgeFilters();
   dzApplyDirectoryFilters();
   for(const [name,isActive] of [['internal',!external],['external',external]]){
     const button=document.getElementById('dz-directory-'+name+'-tab');
@@ -3370,7 +3368,7 @@ for(const [name,element] of [
 
 /* ================= Home view ================= */
 
-let DZ_SELECTED_AGE='all';
+const DZ_SELECTED_AGE={internal:'all',external:'all'};
 // Loading is separate from zero-results state. The roster must never claim
 // no matches while async grade/override reads are still in progress.
 let DZ_DIRECTORY_LOADING=false;
@@ -3393,18 +3391,18 @@ document.getElementById('dz-retry-directory').addEventListener('click',()=>rende
 function dzBuildAgeFilters(){
   const holder=document.getElementById('dz-age-filters');
   if(!holder)return;
-  const keys=ROSTER_GROUPS.map(group=>group.containerId.replace(/^roster-/,''));
-  if(DZ_SELECTED_AGE!=='all' && !keys.includes(DZ_SELECTED_AGE))DZ_SELECTED_AGE='all';
+  const keys=ROSTER_GROUPS.filter(group=>group.tab===DZ_DIRECTORY_TAB).map(group=>group.key);
+  if(DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]!=='all' && !keys.includes(DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]))DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]='all';
   const targets=[['all','All groups'],...keys.map(key=>[key,dzLevelLabel(key)])];
   holder.replaceChildren();
   for(const [key,label] of targets){
     const button=document.createElement('button');
     button.type='button';
-    button.className='dz-age-btn'+(key===DZ_SELECTED_AGE?' active':'');
+    button.className='dz-age-btn'+(key===DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]?' active':'');
     button.textContent=label;
-    button.setAttribute('aria-pressed',String(key===DZ_SELECTED_AGE));
+    button.setAttribute('aria-pressed',String(key===DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]));
     button.addEventListener('click',()=>{
-      DZ_SELECTED_AGE=key;
+      DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]=key;
       for(const btn of holder.querySelectorAll('button')){
         const active=btn===button;
         btn.classList.toggle('active',active);
@@ -3424,26 +3422,20 @@ function dzApplyDirectoryFilters(){
   }
   const query=input.value.toLowerCase().trim();
   let visibleTotal=0;
-  const external=DZ_DIRECTORY_TAB==='external';
-  for(const section of document.querySelectorAll('#dz-internal-groups .group')){
-    const sectionAge=section.querySelector('.roster')?.id.replace(/^roster-/,'')||'';
+  const groups=document.getElementById('dz-'+DZ_DIRECTORY_TAB+'-groups');
+  for(const section of groups.querySelectorAll('.group')){
+    const sectionAge=section.dataset.level;
     let sectionVisible=0;
     for(const row of section.querySelectorAll('.player-row')){
       const matches=row.dataset.search?.includes(query) &&
-        (DZ_SELECTED_AGE==='all'||DZ_SELECTED_AGE===sectionAge);
+        (DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]==='all'||DZ_SELECTED_AGE[DZ_DIRECTORY_TAB]===sectionAge);
       row.style.display=matches?'':'none';
       if(matches)sectionVisible++;
     }
     section.style.display=sectionVisible?'':'none';
-    if(!external)visibleTotal+=sectionVisible;
+    visibleTotal+=sectionVisible;
   }
-  for(const row of document.querySelectorAll('#dz-external-roster .player-row')){
-    const matches=row.dataset.search?.includes(query);
-    row.style.display=matches?'':'none';
-    if(external && matches)visibleTotal++;
-  }
-  const anyPlayers=external?EXTERNAL_PLAYER_IDS.length:
-    ROSTER_GROUPS.some(group=>group.ids.length);
+  const anyPlayers=ROSTER_GROUPS.some(group=>group.tab===DZ_DIRECTORY_TAB && group.ids.length);
   document.getElementById('dz-search-empty').style.display=
     anyPlayers && visibleTotal===0?'block':'none';
 }
@@ -3530,7 +3522,7 @@ async function renderHome(){
   dzSetDirectoryLoading(true);
   try{
   const rendered=[];
-  for(const group of [...ROSTER_GROUPS,{containerId:'dz-external-roster',ids:EXTERNAL_PLAYER_IDS}]){
+  for(const group of ROSTER_GROUPS){
     const rows = await Promise.all(group.ids.map(async id=>{
       const player = PLAYERS[id];
       const [,,period]=await Promise.all([ensureOverridesLoaded(player),ensureGradesLoaded(player),
