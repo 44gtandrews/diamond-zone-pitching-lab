@@ -33,8 +33,18 @@ assert.ok(session.includes('if(dzNoTrackman(player))'));
 const fieldValues={'session-player-name':'Sample Player','session-player-age':'14','session-player-affiliation':'internal','session-player-hand':'R'};
 const fStart=importer.indexOf('function newPlayerFields(){'),fEnd=importer.indexOf("$('session-create-manual').onclick",fStart);
 assert.ok(fStart>=0&&fEnd>fStart);
-const getFields=new Function('$',importer.slice(fStart,fEnd)+';return newPlayerFields;')(id=>({value:fieldValues[id]}));
+const levels=html.slice(html.indexOf('const dzLevels ='),html.indexOf('const ROSTER_GROUPS ='));
+const getFields=new Function('$',levels+importer.slice(fStart,fEnd)+';return newPlayerFields;')(id=>({value:fieldValues[id]}));
 assert.equal(getFields().screeningHand,'R');
+const {dzLevelValue,dzLevelKey,dzLevelLabel}=new Function(levels+';return {dzLevelValue,dzLevelKey,dzLevelLabel};')();
+for(const value of ['College','Pro','Coach','18','14']){
+  fieldValues['session-player-age']=value;
+  const player=getFields();
+  assert.doesNotThrow(()=>validate({...manual,...player}));
+  assert.equal(dzLevelValue(player),value);
+  assert.equal(dzLevelLabel(dzLevelKey(player)),player.ageLabel);
+  if(['College','Pro'].includes(value))assert.equal(player.ageLabel,value);
+}
 fieldValues['session-player-hand']='L';
 assert.equal(getFields().screeningHand,'L');
 fieldValues['session-player-hand']='';
