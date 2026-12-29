@@ -83,11 +83,13 @@ assert.equal(comparison(trajectory(noExt,noExt.release,{x:0,y:0},true),second).r
 const pair=[first,second];
 assert.equal(playback(pair,false,.5).visible.length,2);
 assert.equal(playback(pair,true,0).visible[0],first);
-assert.equal(playback(pair,true,.8).visible[0],second);
+assert.equal(playback(pair,true,.8,6).visible[0],second);
 near(playback(pair,true,1).local,1);
 const twin=trajectory(f,f.release,{x:12,y:-11},true);
 near(comparison(first,twin).plate,29);
-near(comparison(first,twin).arrival,0);
+// A different target changes the launch angle and distance slightly.
+assert.ok(comparison(first,twin).arrival<2);
+near(comparison(first,trajectory(f,f.release,{x:-8,y:10},true)).arrival,0);
 near(comparison(first,twin).release,0);
 const down=trajectory({v:90,h:8,i:18.5},{releaseX:1.8,releaseY:5.8,extension:5.7},{x:0,y:0});
 near(down.rise,0);
@@ -99,3 +101,83 @@ for(const v of [55,65,75,85,95]){
  assert.ok(Math.abs(path.rise-sampledRise)<.001);
 }
 console.log('Tunnel locations, separation, timing, shared aim, missing releases and peak height checks passed.');
+
+// Field geometry is classification-based. Adult levels use ageNum=0.
+const {moundDistance,releaseDistance}=require('../arsenal.js');
+for(const level of [{ageNum:8},{ageLabel:'10U'},{ageLabel:'U11'},{ageLabel:'12U'},{ageNum:12}]){
+ assert.equal(moundDistance(level),50);
+ const m=flightData([fb],types,'L',null,level);
+ const a=trajectory(m.pitches[0],m,{x:0,y:0});
+ const b=trajectory(m.pitches[0],m.pitches[0].release,{x:0,y:0},true);
+ near(a.at(0)[2],-(50-17/12-6));near(b.at(0)[2],a.at(0)[2]);
+ assert.ok(a.seconds<.35&&a.seconds>.33);
+}
+for(const level of [{ageLabel:'13U'},{ageNum:18},{ageLabel:'College',ageNum:0},{ageLabel:'Pro',ageNum:0},{ageNum:0},{}]){
+ assert.equal(moundDistance(level),60.5);
+}
+near(releaseDistance(6),60.5-17/12-6);
+
+// Position, elapsed time and displayed speeds must describe the same motion.
+for(const mound of [50,60.5])for(const [v,h,i] of [[55,8,10],[65,0,0],[75,-12,-14],[85,-8,6],[95,9,19],[100,7,21]]){
+ const path=trajectory({v,h,i},{releaseX:1.7,releaseY:5.65,extension:5.5,mound},{x:6,y:-4},true);
+ near(path.speedAt(0),v);
+ let prior=path.speedAt(0),last=path.at(0);
+ const dt=path.seconds/200;
+ for(let j=1;j<=200;j++){
+  const next=path.at(j/200),mph=path.speedAt(j/200);
+  assert.ok(next[2]>last[2]);
+  assert.ok(mph<prior);
+  const measured=Math.hypot(...next.map((x,k)=>x-last[k]))/dt*15/22;
+  assert.ok(Math.abs(measured-(prior+mph)/2)<.001);
+  prior=mph;last=next;
+ }
+ near((path.end[0]-path.at(1,true)[0])*12,h);
+ near((path.end[1]-path.at(1,true)[1])*12,i);
+ near(path.tunnel[2],-23.8);
+}
+assert.equal(trajectory({...f,v:20},f.release,{x:0,y:0},true),null);
+
+// Sanity check against Kagan & Nathan, The Physics Teacher 52 (2014),
+// doi 10.1119/1.4872406, Eq. 7. Start at the published 50 ft tracking plane,
+// mirror PITCHf/x x, use rounded movement estimates and no timing calibration.
+const t=(122.644-Math.sqrt(122.644**2-2*25.067*(50-17/12)))/25.067;
+const plateSpeed=Math.hypot(2.631-6.387*t,122.644-25.067*t,3.435+21.81*t)*15/22;
+const tracked=trajectory({v:Math.hypot(2.631,122.644,3.435)*15/22,h:6,i:9},
+ {releaseX:1.566,releaseY:5.78,extension:10.5},{x:12.29,y:-1.28},true);
+assert.ok(Math.abs(tracked.seconds-t)<.003);
+assert.ok(Math.abs(tracked.speedAt(1)-plateSpeed)<.5);
+assert.equal(tracked.source,'Modeled');
+const calibrated=(params)=>trajectory({...f,...params},f.release,{x:0,y:0},true);
+const byTime=calibrated({zoneTime:.4254,zoneSpeed:81.14});
+assert.equal(byTime.source,'ZoneTime');
+assert.ok(Math.abs(byTime.seconds-.4254)<.00001);
+const bySpeed=calibrated({zoneSpeed:83.2});
+assert.equal(bySpeed.source,'ZoneSpeed');
+assert.ok(Math.abs(bySpeed.speedAt(1)-83.2)<.001);
+assert.equal(calibrated({zoneTime:.18,zoneSpeed:13}).source,'Modeled');
+assert.equal(calibrated({zoneTime:.99,zoneSpeed:83.2}).source,'ZoneSpeed');
+near(bySpeed.speedAt(0),f.v);
+console.log('Youth mound, extension, tracked pitch, physical speed integration, plate time and calibration checks passed.');
+
+const many=[first,second,twin,down,byTime,first,second,down,first,bySpeed];
+for(const speed of [1,3,6,10])for(const gap of [1.5,2.5,4,6]){
+ const frame=progress=>playback(many,true,progress,speed,gap);
+ const {starts,total}=frame(0);
+ near(total*speed,many.reduce((sum,p)=>sum+p.seconds*speed,0)+gap*(many.length-1));
+ for(const [i,p] of many.entries()){
+  const middle=frame((starts[i]+p.seconds/2)/total);
+  assert.equal(middle.slot,i);near(middle.local,.5);
+  assert.equal(middle.visible.length,1);assert.equal(middle.visible[0],p);
+  if(i===many.length-1)continue;
+  const during=frame((starts[i]+p.seconds+.45*gap/speed)/total);
+  assert.equal(during.slot,i);assert.equal(during.waiting,true);
+  near(during.remaining,.55*gap);
+  near((starts[i+1]-starts[i]-p.seconds)*speed,gap);
+ }
+ assert.equal(frame(1).slot,many.length-1);
+ near(frame(1).local,1);
+ const all=playback(many,false,.5,speed,gap);
+ assert.equal(all.visible.length,10);
+ near(all.total,Math.max(...many.map(p=>p.seconds)));
+}
+console.log('Ten-pitch timelines, real-time gaps, separate arrival clocks and simultaneous overlays passed.');

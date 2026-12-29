@@ -3,7 +3,7 @@
    aggregate baselines remain undated and are included in Lifetime only. */
 (() => {
   'use strict';
-  const fields=['velo','spin','ivb','hb','ext','vaa','relHeight','relSide','axis2d','axis3d','gyro','spinEff','strike','strikeExt','out'];
+  const fields=['velo','zoneTime','zoneSpeed','spin','ivb','hb','ext','vaa','relHeight','relSide','axis2d','axis3d','gyro','spinEff','strike','strikeExt','out'];
   const maxima=['veloMax','spinMax'];
   const getDay=date=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return null;
@@ -73,7 +73,8 @@
       const p={key:row.key,name:row.name,n:row.n,tilt:row._bestTilt?.tilt||null,validCounts:{}};
       for(const field of fields){
         const count=row._weights[field]||0;
-        p[field]=count?Math.round(row._totals[field]/count*100)/100:null;
+        const scale=field==='zoneTime'?1e6:100;
+        p[field]=count?Math.round(row._totals[field]/count*scale)/scale:null;
         p.validCounts[field]=count;
       }
       for(const field of maxima)p[field]=row._max[field]??null;

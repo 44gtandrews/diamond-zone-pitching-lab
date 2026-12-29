@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id), fields=['n','velo','veloMax','spin','spinMax','ext','ivb','hb','tilt','strike','strikeExt','out','vaa','relHeight','relSide','axis2d','axis3d','gyro'];
 const names={fb:'Fastball',cb:'Curveball',ch:'ChangeUp',sk:'Sinker',sw:'Sweeper',sp:'Splitter',sl:'Slider',ct:'Cutter',kn:'Knuckleball',ot:'Other'};
-const aliases={fastball:'fb','four-seam':'fb',curveball:'cb',changeup:'ch',sinker:'sk',sweeper:'sw',splitter:'sp',slider:'sl',cutter:'ct',knuckleball:'kn',other:'ot'};
+const aliases={fastball:'fb','four-seam':'fb',fourseam:'fb',fourseamfastball:'fb','four-seamfastball':'fb',curveball:'cb',changeup:'ch',sinker:'sk',sweeper:'sw',splitter:'sp',slider:'sl',cutter:'ct',knuckleball:'kn',other:'ot'};
 let db,user,mode,id,creatingManual=false,rows=[],fileName='',fileHash='',pdfText='',reportFormat='count-summary',detectedThrowingHand=null,selectedSourceSessions=null,individualPitches=[],sessionDate=null,sessionFingerprint=null,reportPlayerName=null,overrideConfirmationKey=null,overridePendingKey=null;
 const err=e=>{ $('session-import-status').textContent=String(e?.message||e); };
 const policy=()=>window.DZ_IMPORT_OVERRIDE_POLICY;
@@ -38,15 +38,76 @@ function refreshOverrideWarning(){
 const num=(s,int=false)=>{if(s===null||s===undefined||String(s).trim()==='')return null;const v=Number(String(s).replace(/,/g,'').replace('%',''));return Number.isFinite(v)?int?Math.round(v):Math.round(v*100)/100:null;};
 const key=s=>aliases[String(s||'').toLowerCase().replace(/[ _]/g,'')]||Object.keys(names).find(k=>names[k].toLowerCase()===String(s).toLowerCase())||null;
 const empty=k=>({name:names[k],key:k,...Object.fromEntries(fields.map(f=>[f,null]))});
+const timing=['zoneTime','zoneSpeed'];
+function measurement(f,value){
+ if(f==='tilt')return value||null;
+ if(f==='zoneTime'){
+  const v=Number(value);
+  return Number.isFinite(v)&&v>=.15&&v<=1.6?Math.round(v*1e6)/1e6:null;
+ }
+ if(f==='zoneSpeed'){
+  const v=num(value);
+  return v>=12&&v<=120?v:null;
+ }
+ return num(value,['n','spin','spinMax','strike','strikeExt','out'].includes(f));
+}
+function reviewRow(r,fromCSV){
+ const k=key(r.name||names[r.key]);
+ if(!k)return null;
+ const out=empty(k);
+ for(const f of fields)out[f]=measurement(f,r[f]);
+ for(const f of timing){
+  const value=measurement(f,r[f]??r[f[0].toUpperCase()+f.slice(1)]);
+  if(value!=null)out[f]=value;
+ }
+ if(fromCSV&&r.validCounts)out.validCounts={...r.validCounts};
+ return out;
+}
+// TrackMan names can contain quoted commas. Keep all measurement columns aligned.
+function csvCells(line){
+ const cells=[];
+ let value='',quoted=false;
+ for(let i=0;i<line.length;i++){
+  const c=line[i];
+  if(c==='"'){
+   if(quoted&&line[i+1]==='"'){value+='"';i++;}
+   else quoted=!quoted;
+  }else if(c===','&&!quoted){cells.push(value.trim());value='';}
+  else value+=c;
+ }
+ if(quoted)throw Error('Unclosed quotes in CSV row.');
+ cells.push(value.trim());
+ return cells;
+}
 function csv(text){
- const lines=text.trim().split(/\r?\n/).map(s=>s.split(',').map(v=>v.replace(/^"|"$/g,'').trim()));
+ const lines=text.trim().split(/\r?\n/).map(csvCells);
  const h=lines.shift().map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,''));
- const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension'],ivb:['ivb','inducedverticalbreak'],hb:['hb','horzbreak','horizontalbreak'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle'],relHeight:['relheight','releaseheight'],relSide:['relside','releaseside'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro']};
+ const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension'],ivb:['ivb','inducedverticalbreak'],hb:['hb','horzbreak','horizontalbreak'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle'],relHeight:['relheight','releaseheight'],relSide:['relside','releaseside'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro'],zoneSpeed:['zonespeed','zonespeedmph'],zoneTime:['zonetime','zonetimes','zonetimesec']};
  const ix=Object.fromEntries(Object.entries(lookup).map(([f,a])=>[f,h.findIndex(x=>a.includes(x))]));
  if(ix.name<0)throw Error('Missing Pitch Type column in CSV');
- const data=lines.map(c=>{const k=key(c[ix.name]);if(!k)return null;const r=empty(k);fields.forEach(f=>{if(ix[f]>=0)r[f]=f==='tilt'?c[ix[f]]||null:num(c[ix[f]],['n','spin','spinMax','strike','strikeExt','out'].includes(f));});return r;}).filter(Boolean);
- if(ix.n<0){const g={};data.forEach(r=>(g[r.key]??=[]).push(r));return Object.entries(g).map(([k,rs])=>{const r=empty(k);r.n=rs.length;['velo','spin','ext','ivb','hb','vaa'].forEach(f=>{const a=rs.map(x=>x[f]).filter(x=>x!==null);r[f]=a.length?num(a.reduce((x,y)=>x+y,0)/a.length,f==='spin'):null;});r.veloMax=Math.max(...rs.map(x=>x.velo).filter(x=>x!==null));if(!Number.isFinite(r.veloMax))r.veloMax=null;r.spinMax=Math.max(...rs.map(x=>x.spin).filter(x=>x!==null));if(!Number.isFinite(r.spinMax))r.spinMax=null;return r;});}
- return data;
+ const data=lines.map(c=>{
+  const k=key(c[ix.name]);if(!k)return null;
+  const r=empty(k);
+  for(const f of [...fields,...timing])if(ix[f]>=0)r[f]=measurement(f,c[ix[f]]);
+  return r;
+ }).filter(Boolean);
+ if(ix.n>=0)return data;
+ const g={};
+ for(const r of data)(g[r.key]??=[]).push(r);
+ return Object.entries(g).map(([k,rs])=>{
+  const r=empty(k);r.n=rs.length;r.validCounts={};
+  for(const f of ['velo','spin','ext','ivb','hb','vaa','relHeight','relSide',...timing]){
+   const a=rs.map(x=>x[f]).filter(Number.isFinite);
+   if(!a.length)continue;
+   r[f]=measurement(f,a.reduce((x,y)=>x+y,0)/a.length);
+   r.validCounts[f]=a.length;
+  }
+  for(const f of ['velo','spin']){
+   const a=rs.map(x=>x[f]).filter(Number.isFinite);
+   r[f+'Max']=a.length?Math.max(...a):null;
+  }
+  return r;
+ });
 }
 async function pdf(file){
  if(!window.DZ_TRACKMAN_PDF)throw Error('Trackman PDF reader did not load. Refresh the page and try again.');
@@ -77,11 +138,24 @@ async function pdf(file){
 }
 function render(){
  const body=$('session-pitch-rows');body.replaceChildren();
+ const header=body.closest('table').tHead.rows[0];
+ header.querySelectorAll('[data-timing]').forEach(el=>el.remove());
+ const extra=timing.filter(f=>rows.some(r=>r[f]!=null));
+ for(const f of extra){
+  const th=document.createElement('th');
+  th.dataset.timing=f;th.textContent=f==='zoneTime'?'Zone time (s)':'Plate speed (mph)';
+  header.insertBefore(th,header.lastElementChild);
+ }
  rows.forEach((r,i)=>{const tr=document.createElement('tr'),td=document.createElement('td'),sel=document.createElement('select');sel.className='type-select';Object.entries(names).forEach(([k,n])=>sel.add(new Option(n,k)));sel.value=r.key;sel.onchange=()=>{r.key=sel.value;r.name=names[r.key];};td.append(sel);tr.append(td);
- fields.forEach(f=>{const c=document.createElement('td'),input=document.createElement('input');input.className='session-cell';input.type=f==='tilt'?'text':'number';input.step=['n','spin','spinMax','strike','strikeExt','out'].includes(f)?'1':'0.01';input.value=r[f]??'';input.placeholder=reportFormat==='pitch-type-summary'&&f==='n'?'Not in PDF':'—';
+ [...fields,...extra].forEach(f=>{const c=document.createElement('td'),input=document.createElement('input');input.className='session-cell';input.type=f==='tilt'?'text':'number';input.step=f==='zoneTime'?'0.000001':['n','spin','spinMax','strike','strikeExt','out'].includes(f)?'1':'0.01';input.value=r[f]??'';input.placeholder=reportFormat==='pitch-type-summary'&&f==='n'?'Not in PDF':'—';
  if(reportFormat==='pitch-type-summary'&&f==='n'){input.disabled=true;input.title='This report does not include pitch counts or usage.';}
  input.setAttribute('aria-label',r.name+' '+f);
- input.oninput=()=>{r[f]=f==='tilt'?input.value.trim()||null:num(input.value,['n','spin','spinMax','strike','strikeExt','out'].includes(f));};c.append(input);tr.append(c);});
+ input.oninput=()=>{
+  r[f]=measurement(f,input.value.trim());
+  if(r.validCounts)delete r.validCounts[f];
+  if(f==='n')delete r.validCounts;
+  input.setCustomValidity(timing.includes(f)&&input.value&&r[f]==null?'Check units and range.':'');
+ };c.append(input);tr.append(c);});
  const c=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='Remove';b.onclick=()=>{rows.splice(i,1);render();};c.append(b);tr.append(c);body.append(tr);});
 }
 function open(m,pid){if(!window.DZ_AUTHORIZED || !window.DZ_CAN_UPLOAD)return;mode=m;id=pid;rows=[];fileHash='';fileName='';pdfText='';reportFormat='count-summary';detectedThrowingHand=null;selectedSourceSessions=null;individualPitches=[];sessionDate=null;sessionFingerprint=null;reportPlayerName=null;$('session-date').value='';$('session-admin-override').checked=false;$('session-file').value='';if(m==='new'){$('session-player-name').value='';$('session-player-age').value='';$('session-player-hand').value='';$('session-player-affiliation').value='internal';}$('session-review').style.display='none';const manualAvailable=m==='new'&&window.DZ_IS_ADMIN;$('session-create-manual').style.display=manualAvailable?'':'none';$('session-manual-actions').hidden=!manualAvailable;$('session-report-optional').hidden=!manualAvailable;$('session-player-details').hidden=m!=='new';$('session-import-title').textContent=m==='new'?'Add New Pitcher':'Upload New Session';$('session-new-fields').style.display=m==='new'?'grid':'none';$('session-target').textContent=m==='update'?(PLAYERS[pid]?.name||''):'';$('session-import-overlay').style.display='block';document.body.style.overflow='hidden';refreshOverrideWarning();err('');}
@@ -98,14 +172,14 @@ function weighted(a,b,f){
 }
 function merge(existing,incoming){
  const map=new Map(existing.map(r=>[r.key,{...r}]));
- const metrics=['velo','ext','ivb','hb','vaa','relHeight','relSide','spinEff','spin','strike','strikeExt','out','axis2d','axis3d','gyro'];
+ const metrics=['velo','ext','ivb','hb','vaa','relHeight','relSide','spinEff','spin','strike','strikeExt','out','axis2d','axis3d','gyro',...timing];
  for(const b of incoming){
    const a=map.get(b.key);
    if(!a){map.set(b.key,b);continue;}
    const c={...a,n:a.n+b.n,validCounts:{}};
    for(const field of metrics){
      const v=weighted(a,b,field);
-     c[field]=v==null?null:num(v,['spin','strike','strikeExt','out'].includes(field));
+     c[field]=v==null?null:measurement(field,v);
      c.validCounts[field]=observedCount(a,field)+observedCount(b,field);
    }
    for(const field of ['veloMax','spinMax']){
@@ -179,7 +253,7 @@ $('session-override-approve').addEventListener('click',()=>{
 });
 $('session-read').onclick=async()=>{
  const file=$('session-file').files[0];if(!file)return err('Select a file first.');if(file.size>5000000)return err('Maximum file size is 5 MB.');fileName=file.name;fileHash='';pdfText='';reportFormat='count-summary';detectedThrowingHand=null;selectedSourceSessions=null;individualPitches=[];sessionDate=null;sessionFingerprint=null;reportPlayerName=null;const b=$('session-read');b.disabled=true;
- try{const bytes=await file.arrayBuffer(),hash=await crypto.subtle.digest('SHA-256',bytes);fileHash=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');const ext=file.name.split('.').pop().toLowerCase();let data=ext==='pdf'?await pdf(file):ext==='csv'?csv(await file.text()):ext==='json'?JSON.parse(await file.text()):null;if(data&& !Array.isArray(data))data=data.pitches;if(!Array.isArray(data))throw Error('Unsupported file format.');const seen=new Set();rows=data.map(r=>{const k=key(r.name||names[r.key]);if(!k)return null;const out=empty(k);fields.forEach(f=>out[f]=f==='tilt'?r[f]||null:num(r[f],['n','spin','spinMax','strike','strikeExt','out'].includes(f)));return out;}).filter(r=>{if(!r||seen.has(r.key))return false;seen.add(r.key);return true;});if(reportFormat==='individual-session'){
+ try{const bytes=await file.arrayBuffer(),hash=await crypto.subtle.digest('SHA-256',bytes);fileHash=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');const ext=file.name.split('.').pop().toLowerCase();let data=ext==='pdf'?await pdf(file):ext==='csv'?csv(await file.text()):ext==='json'?JSON.parse(await file.text()):null;if(data&& !Array.isArray(data))data=data.pitches;if(!Array.isArray(data))throw Error('Unsupported file format.');const seen=new Set();rows=data.map(r=>reviewRow(r,ext==='csv')).filter(r=>{if(!r||seen.has(r.key))return false;seen.add(r.key);return true;});if(reportFormat==='individual-session'){
    if(!individualPitches.length || (!sessionDate && !window.DZ_IS_ADMIN))
      throw Error('Individual-session PDF is missing its pitch rows or session date.');
    const canonical=individualPitches.map(p=>[
@@ -204,6 +278,8 @@ $('session-save').onclick=async()=>{
  if(!window.DZ_AUTHORIZED||!window.DZ_CAN_UPLOAD)throw Error('Only administrators and pitching coaches can upload Trackman files.');
  if(!fileHash)throw Error('Read a file first.');
  if(!rows.length)throw Error('Add at least one pitch type.');
+ const invalidTiming=$('session-pitch-rows').querySelector('input:invalid[aria-label$="zoneTime"], input:invalid[aria-label$="zoneSpeed"]');
+ if(invalidTiming){invalidTiming.reportValidity();throw Error('Check zone time in seconds and plate speed in mph.');}
  const seen=new Set();for(const r of rows){if(seen.has(r.key))throw Error('Duplicate pitch type');seen.add(r.key);if(reportFormat!=='pitch-type-summary'&&(!Number.isInteger(r.n)||r.n<1))throw Error(r.name+': pitch count must be a positive integer');
  if(reportFormat==='pitch-type-summary')r.n=null;if(r.velo==null||r.velo<20||r.velo>120)throw Error(r.name+': average velocity must be 20–120 mph');if(r.veloMax!=null&&r.veloMax<r.velo)throw Error(r.name+': max velocity is below average');for(const f of ['strike','strikeExt','out'])if(r[f]!=null&&(r[f]<0||r[f]>100))throw Error(r.name+': invalid '+f);}
  const enteredDate=$('session-date').value.trim();

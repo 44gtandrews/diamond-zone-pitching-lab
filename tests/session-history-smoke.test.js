@@ -69,3 +69,30 @@ async function verifyDirectory(){
  console.log('Directory default window matches player profile, ignores manually selected historical windows, and labels fallbacks.');
 }
 verifyDirectory().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Check the actual importer read and merge functions without opening Firebase.
+const importer=fs.readFileSync('importer.js','utf8');
+const helper=importer.slice(importer.indexOf('const $='),importer.indexOf('async function pdf(file)'))+
+ importer.slice(importer.indexOf('function observedCount'),importer.indexOf('function newPlayerFields'));
+const {csv,merge,reviewRow}=vm.runInNewContext(helper+';({csv,merge,reviewRow})',{});
+const input=csv('Pitcher,TaggedPitchType,RelSpeed,Extension,RelHeight,RelSide,ZoneTime,ZoneSpeed\n'+
+ '"Sample, Test",Fastball,90.2,6,5.8,1.9,0.4211234,82.2\n'+
+ '"Sample, Test",Fastball,89.8,5.8,6,2,0.4231234,\n'+
+ '"Sample, Test",Fastball,90,6,6,2,,82.0');
+const row=reviewRow(input[0],true);
+assert.equal(row.n,3);assert.equal(row.velo,90);assert.equal(row.zoneTime,.422123);
+assert.equal(row.zoneSpeed,82.1);assert.equal(row.validCounts.zoneSpeed,2);
+assert.equal(row.validCounts.zoneTime,2);assert.equal(row.relHeight,5.93);assert.equal(row.relSide,1.97);
+const extra=reviewRow({key:'fb',n:1,velo:90,ZoneTime:.418448,ZoneSpeed:83},false);
+const legacy=reviewRow({key:'fb',n:10,velo:90},false);
+const combined=merge(merge([row],[extra]),[legacy])[0];
+assert.equal(combined.validCounts.zoneTime,3);
+assert.equal(combined.zoneTime,.420898);assert.equal(combined.zoneSpeed,82.4);
+const selection=h.selection([row,extra,legacy].map((p,i)=>({id:String(i),kind:'single',date:today,pitches:[p]})),{},'60',today);
+assert.equal(selection.pitches[0].zoneTime,.420898);
+assert.equal(selection.pitches[0].zoneSpeed,82.4);
+assert.equal(selection.pitches[0].validCounts.zoneSpeed,3);
+assert.equal(reviewRow({key:'fb',n:1,ZoneTime:421},false).zoneTime,undefined);
+assert.equal(reviewRow({key:'fb',n:1,ZoneSpeed:220},false).zoneSpeed,undefined);
+assert.equal(legacy.zoneTime,undefined);
+console.log('ZoneTime and ZoneSpeed CSV/JSON parsing, precision, optional values and weighted averages passed.');

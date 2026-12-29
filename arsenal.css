@@ -128,7 +128,7 @@ button,select{font-size:14px;background-color:#172b33;border-color:#35515a}.segm
  #module #position{display:inline}
 }
 
-/* Two-location comparison uses the existing field and camera controls. */
+/* Tunneling uses the existing field and camera controls. */
 #module .views{flex-wrap:wrap;min-width:0}
 #module .views button{padding:6px 8px;font-size:13px}
 #module .compare-bar{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:9px 14px;background:#10242c;border-bottom:1px solid var(--edge)}
@@ -213,4 +213,55 @@ button.slot{border-radius:50%;width:32px;height:32px;flex:none;padding:0;font-we
  .tunneling #pairChoices{grid-template-columns:1fr;gap:5px}
  .tunneling #pairChoices #swap{grid-column:1}
  .pitchSlot select{font-size:13px;min-height:33px}
+}
+/* Per-pitch flight data and sequence controls. */
+#readout,#speeds,#speeds>span,#gapLabel,.slotTools,#reorder,#compareSelect{display:flex;align-items:center}
+#readout{border-top:1px solid var(--edge);gap:15px;background:#0a1a22;padding:8px 14px;font-size:12px}
+#distance{color:var(--teal);font-weight:650;white-space:nowrap}
+#speeds{gap:5px 14px;flex-wrap:wrap}
+#speeds>span{gap:6px;white-space:nowrap;color:#d2e0e6}
+#speeds>span:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+#speeds b{color:#f6fbff;min-width:59px;text-align:right}
+#speeds small{color:#a6bfc9;font-size:12px;min-width:43px;text-align:right}
+#unavailable{padding:15px;color:#ffcf7b}
+#module .compare-bar{flex-wrap:wrap}
+#gapLabel,#compareSelect{gap:8px;color:var(--muted);font-size:13px}
+#gapLabel select,#compareSelect select{font-size:13px;padding:6px 9px;padding-right:26px!important;background-position:calc(100% - 6px) center!important}
+#pairStatus{margin-left:auto}
+#compareSelect{margin:8px 0 0}
+#compareSelect select{min-width:0;max-width:46%}
+#slots{display:grid;gap:5px;max-height:202px;overflow-y:auto;scrollbar-width:thin}
+#slots button:focus-visible,#slots select:focus-visible{outline-offset:-3px}
+#slots .remove{width:28px;min-height:32px;padding:0;font-size:19px;background:none;border:0;color:#bbced6}
+#slots .remove:hover{background:#522434;color:#ffc3c3}
+#slots .pitchSlot{gap:4px}
+.slotTools{justify-content:space-between;gap:5px}
+#addPitch,#reorder button{padding:5px 8px;font-size:13px;color:var(--teal)}
+#reorder{gap:4px}
+#reorder button{width:32px;font-size:16px;line-height:19px}
+.slotTools button:disabled{color:#8fa5ad;opacity:.65;cursor:default}
+#slots,#pairChoices .slotTools{grid-column:1/-1;min-width:0}
+@media(max-width:760px){
+ #readout{flex-wrap:wrap;gap:4px 12px;padding:7px 10px}
+ #speeds{flex:1 0 auto;max-width:100%;gap:4px 12px}
+ #speeds>span{flex:1 0 auto}
+ #speeds b{margin-left:auto}
+ #speeds small{text-align:right}
+ #compareSelect select{flex:1;font-size:12px;padding-inline:6px}
+ #gapLabel{margin-left:auto;font-size:12px}
+ #gapLabel select{font-size:12px}
+ #slots{max-height:165px}
+}
+@media(max-width:480px){
+ #module .compare-bar{gap:5px 8px}
+ #pairStatus{width:100%;text-align:left}
+ #slots select{font-size:13px}
+ #speeds{flex-basis:100%}
+ #speeds>span{width:100%}
+ #module .compare-bar .segments button{padding-inline:5px}
+}
+.reading{display:flex;flex-direction:column;min-width:97px;gap:2px}
+#flightState{font-weight:550;color:#bdd2da}
+@media(max-width:480px){
+ .reading{flex-direction:row;justify-content:space-between;width:100%}
 }
