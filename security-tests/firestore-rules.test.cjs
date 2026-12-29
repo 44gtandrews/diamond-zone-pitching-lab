@@ -86,6 +86,22 @@ async function main(){
    await assertFails(promise);cases++;console.log('PASS deny: '+label);
   }
 
+  const arsenal=(db,id='player-a')=>doc(db,'arsenalAccess',id);
+  await success('admin opens Arsenal',getDoc(arsenal(admin)));
+  await success('pitching coach opens Arsenal',getDoc(arsenal(pitching)));
+  await success('linked family opens Arsenal',getDoc(arsenal(parentA)));
+  await denied('linked family cannot open a different Arsenal',getDoc(arsenal(parentB)));
+  await denied('read-only coach cannot open Arsenal',getDoc(arsenal(coach)));
+  await denied('anonymous cannot open Arsenal',getDoc(arsenal(anonymous)));
+  await denied('unapproved account cannot open Arsenal',getDoc(arsenal(pending)));
+  await denied('missing profile cannot open Arsenal',getDoc(arsenal(admin,'missing')));
+  await denied('Arsenal probes cannot be listed',getDocs(collection(admin,'arsenalAccess')));
+  await denied('Arsenal probes cannot store data',setDoc(arsenal(admin),{enabled:true}));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(doc(c.firestore(),'players','player-a'),{inactive:true}));
+  await denied('inactive profile cannot open Arsenal',getDoc(arsenal(parentA)));
+  await denied('inactive profile cannot open staff Arsenal',getDoc(arsenal(pitching)));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(doc(c.firestore(),'players','player-a'),{inactive:false}));
+
   await denied('anonymous reads roster',getDoc(doc(anonymous,'players','player-a')));
   await denied('unapproved account reads roster',getDoc(doc(pending,'players','player-a')));
   await denied('unverified approved account reads roster',getDoc(doc(unverified,'players','player-a')));

@@ -24,6 +24,7 @@
   function showAuth(title, description, mode='login', message='') {
     activitySession=null;
     window.DZ_SET_PORTAL_LOADING?.(false);
+    window.DZ_ARSENAL?.reset();
     window.DZ_AT_HOME_RESET?.();
     window.DZ_PITCH_COUNTS_RESET?.();
     window.DZ_WORKLOAD_STRENGTH_RESET?.();

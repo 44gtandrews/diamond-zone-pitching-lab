@@ -317,6 +317,14 @@ service cloud.firestore {
       allow delete: if canWritePitching()
         && exists(/databases/$(database)/documents/players/$(playerId));
     }
+    // Read-only authorization probe. There is no stored Arsenal payload.
+    // Overview data retains its own permissions, including read-only coaches.
+    match /arsenalAccess/{playerId} {
+      allow get: if (canWritePitching() || assignedParent(playerId))
+        && exists(/databases/$(database)/documents/players/$(playerId))
+        && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true;
+      allow list, write: if false;
+    }
     // Current published workout only. No raw prompts or private screening data.
     match /players/{playerId}/savedWorkouts/{workoutId} {
       function playerExists() {

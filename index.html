@@ -1312,6 +1312,10 @@
     font-size:16px;font-weight:750;
     padding:12px 16px;letter-spacing:.035em;
   }
+  #view-player .tabbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;}
+  #view-player .tabbar .tabbtn{flex:none;white-space:nowrap;padding-inline:clamp(10px,1vw,14px);}
+  #dz-arsenal-status:empty{display:none;}
+  body.dz-arsenal-expanded{overflow:hidden;}
   #view-player .tabbtn.active{
     color:#008c95;border-bottom-color:#008c95;
   }
@@ -2827,6 +2831,7 @@
 
     <div class="tabbar">
       <button class="tabbtn active" data-tab="overview">Overview</button>
+      <button class="tabbtn" data-tab="arsenal" id="tab-arsenal-btn" style="display:none;" aria-controls="panel-arsenal">Arsenal</button>
       <button class="tabbtn" data-tab="pitch-counts">Workload</button>
       <button class="tabbtn" data-tab="mechanics">Mechanical Changes</button>
       <button class="tabbtn" data-tab="strength">Strength &amp; Mobility</button>
@@ -2894,6 +2899,11 @@
         <p class="cloud-help" id="dz-session-history-caption">Individual sessions and preserved historical aggregates.</p>
         <div class="table-card" tabindex="0" role="region" aria-label="Recorded training sessions"><table id="dz-session-history-table"></table></div>
       </section>
+    </div>
+
+    <div class="panel" id="panel-arsenal" role="region" aria-labelledby="tab-arsenal-btn">
+      <div id="dz-arsenal-status" class="cloud-help" role="status"></div>
+      <div id="dz-arsenal"></div>
     </div>
 
     <!-- PITCH LOG (raw-data players only) -->
@@ -4102,6 +4112,7 @@ document.getElementById('strength-save').addEventListener('click', async ()=>{
 /* ================= Tabs ================= */
 document.querySelectorAll('.tabbtn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
+    if(btn.dataset.tab==='arsenal' && !window.DZ_ARSENAL?.canView(currentPlayerId))return;
     if(btn.dataset.tab==='at-home' && !window.DZ_IS_ADMIN)return;
     if(btn.dataset.tab==='workout-builder' && !window.DZ_WORKOUT_BUILDER_CAN_VIEW?.(currentPlayerId))return;
     if(btn.dataset.tab==='evaluation' && !['admin','pitching_coach','coach'].includes(window.DZ_ROLE))return;
@@ -4109,6 +4120,8 @@ document.querySelectorAll('.tabbtn').forEach(btn=>{
     document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('panel-'+btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab==='arsenal')window.DZ_ARSENAL.open(currentPlayerId);
+    else window.DZ_ARSENAL?.close();
     if(btn.dataset.tab==='at-home')window.DZ_AT_HOME_OPEN?.(currentPlayerId);
     if(btn.dataset.tab==='pitch-counts'){window.DZ_PITCH_COUNTS_OPEN?.(currentPlayerId);window.DZ_WORKLOAD_STRENGTH_OPEN?.(currentPlayerId);}
     if(btn.dataset.tab==='strength')window.DZ_SCREENING_OPEN?.(currentPlayerId);
@@ -4207,6 +4220,7 @@ function dzSetTopNav(view){
 }
 function showAdmin(){
   if(!window.DZ_AUTHORIZED || !window.DZ_IS_ADMIN){showHome();return;}
+  window.DZ_ARSENAL?.reset();
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
   window.DZ_WORKLOAD_STRENGTH_RESET?.();
@@ -4246,6 +4260,7 @@ function showHome(){
     window.DZ_OPEN_CURRENT_URL();
     return;
   }
+  window.DZ_ARSENAL?.reset();
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
   window.DZ_WORKLOAD_STRENGTH_RESET?.();
@@ -4308,6 +4323,7 @@ async function showPlayer(id){
   const player = PLAYERS[id];
   if(!player || player.inactive===true){ showHome(); return; }
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
+  window.DZ_ARSENAL?.reset();
   currentPlayerId = id;
   window.DZ_AT_HOME_ON_PLAYER?.(player);
   window.DZ_PITCH_COUNTS_ON_PLAYER?.(player);
@@ -4357,11 +4373,16 @@ async function showPlayer(id){
   const avgBtn = document.querySelector('#move-toggle .toggle-btn[data-view="avg"]');
   if(avgBtn) avgBtn.classList.add('active');
 
+  const profileIsCurrent=()=>window.DZ_AUTHORIZED===true && currentPlayerId===id && PLAYERS[id]===player;
   await ensureOverridesLoaded(player);
+  if(!profileIsCurrent())return;
   await ensureGradesLoaded(player);
+  if(!profileIsCurrent())return;
   if(window.DZ_LOAD_SESSION_PROFILE)await window.DZ_LOAD_SESSION_PROFILE(player);
   else renderOverview(player);
+  if(!profileIsCurrent())return;
   if(player.dataType==='raw'){renderOverview(player);renderPitchLog(player);}
+  window.DZ_ARSENAL?.ready(player);
   await initPlayerNotes(player);
 
   window.scrollTo(0,0);
@@ -4463,6 +4484,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
 <script src="./workout-builder.js"></script>
 <script src="./directory-weekly-counts.js"></script>
 <script src="./registration-policy.js"></script>
+<script src="./arsenal.js"></script>
 <script src="./cloud.js"></script>
 <script>
 (() => {
