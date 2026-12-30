@@ -309,9 +309,9 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="true">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="false">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
 <div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin ball</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
-<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><output id="clock">0 ms</output><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
+<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
 <canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to rotate, shift and drag to pan, and scroll or pinch to zoom. Home resets the view."></canvas>
-<div id="readout"><div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled speed and time since release"></div></div>
+<div id="readout"><div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled pitch speed"></div></div>
 <p id="unavailable" hidden></p>
 <div id="camTools">
 <div class="segments" role="group" aria-label="Drag behavior"><button type="button" id="orbit" aria-pressed="true">Rotate</button><button type="button" id="pan" aria-pressed="false">Pan</button></div>
@@ -696,9 +696,9 @@ function buildFlights(){
   (tunneling?' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' Aim is the no-spin arrival point. Use Side for a fixed-scale view.');
  const chips=paths.map((f,j)=>{
-  const el=document.createElement('span'),speed=document.createElement('b'),time=document.createElement('small');
+  const el=document.createElement('span'),speed=document.createElement('b');
   el.style.setProperty('--accent',f.p.col);
-  el.append((tunneling?(j+1)+' · ':'')+f.p.name,speed,time);
+  el.append((tunneling?(j+1)+' · ':'')+f.p.name,speed);
   return el;
  });
  $('speeds').replaceChildren(...chips);
@@ -712,9 +712,8 @@ function showSpeeds(frame){
   el.hidden=tunneling&&sequence&&j!==frame.slot;
   if(el.hidden)continue;
   const t=sat(elapsed/f.seconds);
-  const mph=num(f.speedAt(t))+' mph',time=Math.round(f.seconds*t*1000)+' ms';
+  const mph=num(f.speedAt(t))+' mph';
   if(el.firstElementChild.textContent!==mph)el.firstElementChild.textContent=mph;
-  if(el.lastElementChild.textContent!==time)el.lastElementChild.textContent=time;
  }
 }
 function paint(){
@@ -725,7 +724,6 @@ function paint(){
  $('time').value=Math.round(phase*1000);
  const frame=frameAt(phase);
  showSpeeds(frame);
- $('clock').textContent=Math.round(sat(frame.local)*frame.seconds*1000)+' ms';
  if(tunneling){
   const caption=sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+' · '+pair[frame.slot].name+
    (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
