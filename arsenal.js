@@ -695,7 +695,7 @@ function buildFlights(){
   const point=tunneling?p.target:aim;
   const key=[point.x,point.y,tunneling].join('/');
   if(p.cacheKey!==key){
-   p.flight=trajectory(p,p.release,point,true);
+   p.flight=trajectory(p,p.release,point,tunneling);
    p.cacheKey=key;
   }
  }
@@ -713,7 +713,7 @@ function buildFlights(){
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
  $('modelNote').textContent='Modeled from pitch averages with gravity, air resistance and measured break. The distance to the front of the plate accounts for extension.'+source+
   (tunneling?' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
-   ' Target is the actual plate crossing. Launch direction is solved from release, speed, break and target. Use Side for a fixed-scale view.');
+   ' Aim point is the no-spin arrival location. Each pitch finishes relative to that point by its measured horizontal and induced vertical break. Use Side for a fixed-scale view.');
  const chips=paths.map((f,j)=>{
   const el=document.createElement('span'),speed=document.createElement('b');
   el.style.setProperty('--accent',f.p.col);
@@ -1141,7 +1141,7 @@ function displayMode(isFlat,compare=false){
  $('flat').setAttribute('aria-pressed',flat);
  $('three').setAttribute('aria-pressed',!flat&&!tunneling);
  $('tunneling').setAttribute('aria-pressed',tunneling);
- $('targetTitle').textContent=tunneling?'Plate locations':'Plate location';
+ $('targetTitle').textContent=tunneling?'Plate locations':'Aim point';
  $('target').setAttribute('visibility',tunneling?'hidden':'visible');
  $('locations').setAttribute('visibility',tunneling?'visible':'hidden');
  for(const id of ['pairChoices','pairBar','comparison'])$(id).hidden=!tunneling;
