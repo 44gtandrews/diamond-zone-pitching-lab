@@ -38,12 +38,16 @@ function refreshOverrideWarning(){
 const num=(s,int=false)=>{if(s===null||s===undefined||String(s).trim()==='')return null;const v=Number(String(s).replace(/,/g,'').replace('%',''));return Number.isFinite(v)?int?Math.round(v):Math.round(v*100)/100:null;};
 const key=s=>aliases[String(s||'').toLowerCase().replace(/[ _]/g,'')]||Object.keys(names).find(k=>names[k].toLowerCase()===String(s).toLowerCase())||null;
 const empty=k=>({name:names[k],key:k,...Object.fromEntries(fields.map(f=>[f,null]))});
-const timing=['zoneTime','zoneSpeed'];
+const timing=['zoneTime','zoneSpeed','vra','hra','haa'];
 function measurement(f,value){
  if(f==='tilt')return value||null;
  if(f==='zoneTime'){
   const v=Number(value);
   return Number.isFinite(v)&&v>=.15&&v<=1.6?Math.round(v*1e6)/1e6:null;
+ }
+ if(['vra','hra','haa'].includes(f)){
+  if(value==null||String(value).trim()==='')return null;
+  const v=num(value);return Number.isFinite(v)&&Math.abs(v)<=25?v:null;
  }
  if(f==='zoneSpeed'){
   const v=num(value);
@@ -57,7 +61,7 @@ function reviewRow(r,fromCSV){
  const out=empty(k);
  for(const f of fields)out[f]=measurement(f,r[f]);
  for(const f of timing){
-  const value=measurement(f,r[f]??r[f[0].toUpperCase()+f.slice(1)]);
+  const value=measurement(f,r[f]??r[f[0].toUpperCase()+f.slice(1)]??r[({vra:'VertRelAngle',hra:'HorzRelAngle',haa:'HorzApprAngle'})[f]]);
   if(value!=null)out[f]=value;
  }
  if(fromCSV&&r.validCounts)out.validCounts={...r.validCounts};
@@ -82,7 +86,7 @@ function csvCells(line){
 function csv(text){
  const lines=text.trim().split(/\r?\n/).map(csvCells);
  const h=lines.shift().map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,''));
- const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension'],ivb:['ivb','inducedverticalbreak'],hb:['hb','horzbreak','horizontalbreak'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle'],relHeight:['relheight','releaseheight'],relSide:['relside','releaseside'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro'],zoneSpeed:['zonespeed','zonespeedmph'],zoneTime:['zonetime','zonetimes','zonetimesec']};
+ const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension'],ivb:['ivb','inducedverticalbreak'],hb:['hb','horzbreak','horizontalbreak'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle','vertapprangle'],vra:['vra','verticalreleaseangle','vertrelangle'],hra:['hra','horizontalreleaseangle','horzrelangle'],haa:['haa','horizontalapproachangle','horzapprangle'],relHeight:['relheight','releaseheight'],relSide:['relside','releaseside'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro'],zoneSpeed:['zonespeed','zonespeedmph'],zoneTime:['zonetime','zonetimes','zonetimesec']};
  const ix=Object.fromEntries(Object.entries(lookup).map(([f,a])=>[f,h.findIndex(x=>a.includes(x))]));
  if(ix.name<0)throw Error('Missing Pitch Type column in CSV');
  const data=lines.map(c=>{
@@ -143,7 +147,7 @@ function render(){
  const extra=timing.filter(f=>rows.some(r=>r[f]!=null));
  for(const f of extra){
   const th=document.createElement('th');
-  th.dataset.timing=f;th.textContent=f==='zoneTime'?'Zone time (s)':'Plate speed (mph)';
+  th.dataset.timing=f;th.textContent=({zoneTime:'Zone time (s)',zoneSpeed:'Plate speed (mph)',vra:'Vertical release (°)',hra:'Horizontal release (°)',haa:'Horizontal approach (°)'})[f];
   header.insertBefore(th,header.lastElementChild);
  }
  rows.forEach((r,i)=>{const tr=document.createElement('tr'),td=document.createElement('td'),sel=document.createElement('select');sel.className='type-select';Object.entries(names).forEach(([k,n])=>sel.add(new Option(n,k)));sel.value=r.key;sel.onchange=()=>{r.key=sel.value;r.name=names[r.key];};td.append(sel);tr.append(td);

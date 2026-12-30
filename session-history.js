@@ -3,7 +3,7 @@
    aggregate baselines remain undated and are included in Lifetime only. */
 (() => {
   'use strict';
-  const fields=['velo','zoneTime','zoneSpeed','spin','ivb','hb','ext','vaa','relHeight','relSide','axis2d','axis3d','gyro','spinEff','strike','strikeExt','out'];
+  const fields=['velo','zoneTime','zoneSpeed','spin','ivb','hb','ext','vaa','vra','hra','haa','relHeight','relSide','axis2d','axis3d','gyro','spinEff','strike','strikeExt','out'];
   const maxima=['veloMax','spinMax'];
   const getDay=date=>{
     if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return null;
