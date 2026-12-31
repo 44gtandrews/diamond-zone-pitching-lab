@@ -10,8 +10,21 @@ function eligible(authorized,role,linkedId,player,id){
 
 // Only known portal types and finite measurements reach the SVG and canvas.
 // Values of zero are meaningful for both movement axes. Ignore blank cells.
+// Clockwise from 12 o'clock, seen by the pitcher. Imported clock tilt is
+// unambiguous across report types whose numeric axis conventions differ.
+function clockAxis(tilt){
+ const m=/^(\d{1,2}):(\d{2})$/.exec(tilt);
+ return m&&+m[1]<=12&&+m[2]<60?(+m[1]%12)*30+(+m[2])/2:null;
+}
+function clockLabel(axis){
+ const minutes=Math.round(axis*2)%720;
+ return (Math.floor(minutes/60)||12)+':'+String(minutes%60).padStart(2,'0');
+}
 function observations(row){
+ const spin=row.spin??row.SpinRate,eff=row.spinEff??row.SpinEfficiency;
  return {zoneTime:row.zoneTime??row.ZoneTime,zoneSpeed:row.zoneSpeed??row.ZoneSpeed,
+  spin:inRange(spin,0,6000)?spin:null,spinEff:inRange(eff,0,100)?eff:null,
+  axis:inRange(row.axis,0,360)?row.axis:clockAxis(row.tilt??row.Tilt),
   vra:row.vra??row.VertRelAngle,hra:row.hra??row.HorzRelAngle,
   vaa:row.vaa??row.VertApprAngle,haa:row.haa??row.HorzApprAngle,
   plateHeight:row.plateHeight??row.PlateLocHeight,plateSide:row.plateSide??row.PlateLocSide,
@@ -56,6 +69,17 @@ function flightData(rows,types,handedness,rawPitches,player){
  // profile mean, but an incomplete release may never produce a numeric gap.
  for(const pitch of pitches){
   const group=data.filter(p=>p.key===pitch.id);
+  // Keep the reported RPM of a pitch type. Average raw tilts on a circle
+  // so throws at 11:55 and 12:05 center on backspin.
+  const summary=observations(rows.find(p=>p.key===pitch.id));
+  pitch.spin=summary.spin??mean('spin',0,6000,group);
+  pitch.spinEff=summary.spinEff??mean('spinEff',0,100,group);
+  let x=0,y=0;
+  for(const row of group)if(row.axis!=null){
+   x+=Math.sin(row.axis*radians)*(row.n||1);
+   y+=Math.cos(row.axis*radians)*(row.n||1);
+  }
+  pitch.axis=summary.axis??(Math.hypot(x,y)>1e-8?(360+Math.atan2(x,y)/radians)%360:null);
   const sx=mean('relSide',-5,5,group),sy=mean('relHeight',1,9,group),ex=mean('ext',1,12,group);
   const missing=[];
   if(sx===null)missing.push('side');
@@ -91,9 +115,34 @@ function moundDistance(player={}){
 }
 const releaseDistance=(extension,mound=60.5)=>mound-PLATE_FT-extension;
 const FPS=22/15,G=32.174;
-const BALL_AREA=Math.PI*(.232/(2*Math.PI))**2;
+const CIRCUMFERENCE=.232,BALL_AREA=Math.PI*(CIRCUMFERENCE/(2*Math.PI))**2;
 // Drag per foot in still air. Standard density (kg/m³), Cd, mass (kg).
-const DRAG=.5*1.225*.341*BALL_AREA/.145*.3048;
+const AIR_FACTOR=.5*1.225*BALL_AREA/.145*.3048,DRAG=AIR_FACTOR*.341;
+
+// Nathan (2020), The 3D Spin Axis, Addendum, Eq. 9. Integrate the
+// small-angle curvature K * CL over distance. Speed decays with drag,
+// and each increment of deflection acts over the remaining distance.
+// The result replaces the two movement inputs in the sandbox adapter.
+// The shared flight fit still handles gravity, timing, aim and release.
+function spinBreak({velo,spin,axis,spinEff,ext},mound=60.5){
+ const distance=releaseDistance(ext,mound),ds=distance/48;
+ const factor=CIRCUMFERENCE*spin/(60*velo*FPS*.3048);
+ let inches=0;
+ for(let j=0;j<48;j++){
+  const z=(j+.5)*ds,S=factor*Math.exp(DRAG*z);
+  const lift=.336*(-Math.expm1(-6.041*S))*spinEff/100;
+  inches+=12*AIR_FACTOR*lift*(distance-z)*ds;
+ }
+ const project=n=>Math.abs(n)<1e-10?0:n;
+ return {hb:project(inches*Math.sin(axis*radians)),ivb:project(inches*Math.cos(axis*radians))};
+}
+function sandboxData(draft){
+ const rows=draft.pitches.map(p=>p.mode==='spin'?{...p,...spinBreak(p,draft.mound)}:p);
+ const data=flightData(rows,rows,draft.hand);
+ data.mound=draft.mound;
+ for(const p of data.pitches)p.release.mound=draft.mound;
+ return data;
+}
 
 // Integrate x, y, velocity and time with downrange distance as the independent
 // variable. Drag opposes velocity, gravity acts down, and the effective lift
@@ -331,7 +380,144 @@ function playback(paths,sequence,progress,speed=1,gap=2.5){
  return {total,seconds,local,slot,starts,pause,waiting,remaining,visible:sequential?[paths[slot]]:paths};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget};return;}
+// One continuous seam on the unit sphere. Two samples per stitch allow
+// the inset to show individual stitches while the field uses a coarser arc.
+const seam=Array.from({length:216},(_,i)=>{
+ const t=i*Math.PI/108;
+ const x=.75*Math.cos(t)+.25*Math.cos(3*t),y=.75*Math.sin(t)-.25*Math.sin(3*t);
+ return [(x+y)*Math.SQRT1_2,(y-x)*Math.SQRT1_2,Math.sqrt(.75)*Math.sin(2*t)];
+});
+const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+const unit=v=>{const size=Math.hypot(...v);return v.map(x=>x/size)};
+function spinVector(p,launch){
+ const h=launch.horizontal*radians,v=launch.vertical*radians;
+ const forward=[Math.sin(h)*Math.cos(v),Math.sin(v),Math.cos(h)*Math.cos(v)];
+ const right=unit(cross([0,1,0],forward)),up=cross(forward,right);
+ const tilt=p.axis==null?Math.atan2(p.h,p.i):p.axis*radians;
+ // Efficiency determines the magnitude of the transverse component.
+ // Gyro direction and seam phase are illustrative without grip tracking.
+ const active=(p.spinEff??100)/100,gyro=Math.sqrt(1-active*active);
+ return forward.map((z,i)=>z*gyro+active*(Math.sin(tilt)*up[i]-Math.cos(tilt)*right[i]));
+}
+// Rotate the three local basis vectors by RPM times simulated seconds.
+// Recompute from the timeline so pause, replay and scrubbing are exact.
+function rotation(axis,rpm,seconds){
+ const angle=2*Math.PI*rpm*seconds/60,c=Math.cos(angle),s=Math.sin(angle);
+ const [x,y,z]=axis,k=1-c;
+ return [[c+k*x*x,k*x*y+s*z,k*x*z-s*y],
+         [k*x*y-s*z,c+k*y*y,k*y*z+s*x],
+         [k*x*z+s*y,k*y*z-s*x,c+k*z*z]];
+}
+function seams(ctx,x,y,r,p,seconds,ca=1,sa=0,ct=1,st=0){
+ if(r<3)return;
+ const axes=rotation(p.flight.spinVector,p.spin,seconds).map(([u,v,w])=>{
+  const depth=w*ca-u*sa;
+  return [u*ca+w*sa,-(ct*v+st*depth),ct*depth-st*v];
+ });
+ const [a,b,c]=axes,step=r>=22?1:4;
+ ctx.save();ctx.translate(x,y);ctx.scale(r,r);
+ ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.clip();
+ ctx.beginPath();
+ let last=null;
+ for(let i=0;i<=seam.length;i+=step){
+  const [u,v,w]=seam[i%seam.length];
+  const depth=u*a[2]+v*b[2]+w*c[2];
+  if(depth>0){last=null;continue;}
+  const X=u*a[0]+v*b[0]+w*c[0],Y=u*a[1]+v*b[1]+w*c[1];
+  if(!last)ctx.moveTo(X,Y);
+  else{
+   ctx.lineTo(X,Y);
+   if(step===1&&i%2===0){
+    const [l,m,n]=cross(seam[i%seam.length],seam[i-1]);
+    const dx=(l*a[0]+m*b[0]+n*c[0])*1.25,dy=(l*a[1]+m*b[1]+n*c[1])*1.25;
+    ctx.moveTo(last[0]-dx,last[1]-dy);ctx.lineTo(X,Y);
+    ctx.lineTo(last[0]+dx,last[1]+dy);ctx.moveTo(X,Y);
+   }
+  }
+  last=[X,Y];
+ }
+ ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=Math.max(.014,1.15/r);
+ ctx.strokeStyle='#ae2332';ctx.stroke();ctx.restore();
+}
+
+// The release point constrains the hand, not the length of a bone. Pose
+// one fixed skeleton in throwing-side coordinates and translate the entire
+// rig to put its fingertips at the flight origin. The slot is illustrative.
+function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
+ const {sin,cos,hypot,atan2,sqrt}=Math;
+ const clamp=(v,low,high)=>Math.max(low,Math.min(high,v));
+ const add=(p,v,k=1)=>p.map((x,i)=>x+k*v[i]);
+ const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+ const height=.6+(releaseY-.6)/size,side=hand*releaseX/size;
+ const waist=[.02,3.31,3.77];
+ // Lower deliveries lean farther forward. A wider release favors more
+ // lateral trunk tilt toward the throwing side. Maintain a rigid spine.
+ const bend=clamp(.58+.119*(5.8-height),.19,1.18);
+ const rollAt=slot=>clamp(.55*slot+clamp((1.8-side)*.13,-.23,.23),-.82,.62);
+ // Rotate the whole arm by the same angle, preserving elbow and wrist
+ // flexion as well as the distance from shoulder to fingertips.
+ const raise=clamp((height-6.4)*.12,0,.24);
+ const arm=[[1.05,.25-raise],[.92,.70-raise],[.40,.90-raise]];
+ const reach=arm.reduce((sum,[length,a])=>sum+length*cos(a),0);
+ const span=1.43*cos(bend);
+ // Fit the frontal arm angle near a balanced stance. Share residual
+ // movement with the hips and stride instead of extending the elbow.
+ const standing=height-clamp((height-5.8)*.10,-.46,.35);
+ let lo=-1.33,hi=1.5;
+ for(let j=0;j<22;j++){
+  const angle=(lo+hi)/2,roll=rollAt(angle);
+  const y=waist[1]+1.18*span*cos(roll)+.64*sin(roll)+reach*sin(angle);
+  if(y<standing)lo=angle;else hi=angle;
+ }
+ const slot=.8*(lo+hi)/2+.2*atan2(height-4.74,Math.max(.55,side-.2));
+ const roll=rollAt(slot),right=[cos(roll),sin(roll),0];
+ const spine=[-sin(roll)*span,cos(roll)*span,1.43*sin(bend)];
+ const upper=add(waist,spine,1.18);
+ const head=add(upper,[-.42*sin(roll),.64,.40]);
+ const shoulder=add(upper,right,.64);
+ function segment(p,[length,a]){
+  return add(p,[cos(slot)*cos(a),sin(slot)*cos(a),sin(a)],length);
+ }
+ const elbow=segment(shoulder,arm[0]),wrist=segment(elbow,arm[1]),tip=segment(wrist,arm[2]);
+ const rubber=mound-PLATE_FT;
+ const world=([x,y,z])=>[releaseX+hand*(x-tip[0])*size,releaseY+(y-tip[1])*size,
+  extension-rubber+(z-tip[2])*size];
+ const ground=(x,z)=>{
+  const [wx,,wz]=world([x,0,z]);
+  const surface=clamp(.128*(9-hypot(wx,wz+rubber-1.5)),0,.83);
+  return tip[1]+(surface-releaseY)/size;
+ };
+ // Plant both cleats on the sloped mound. Shorten the stride as the
+ // hips rise, then solve the knee in the leg's bending plane.
+ function leg(trail){
+  const hip=trail?[.27,3.10,3.65]:[-.24,3.10,3.94];
+  const backZ=clamp(tip[2]+(1.1-extension)/size,.35,1.7);
+  const target=trail?[1.10,0,backZ]:[-.56,0,5.13];
+  const ankleAt=t=>{
+   const [x,,z]=add(hip,sub(target,hip),t);
+   return [x,ground(x,z)+(trail?.62:.225),z];
+  };
+  const length=t=>hypot(...sub(ankleAt(t),hip));
+  let t=1;
+  if(length(1)>3.23){
+   let low=0,high=1;
+   for(let j=0;j<16;j++){
+    const mid=(low+high)/2;
+    if(length(mid)>3.23)high=mid;else low=mid;
+   }
+   t=low;
+  }
+  const ankle=ankleAt(t),line=sub(ankle,hip),d=hypot(...line);
+  const pole=trail?[.26,-1,.35]:[-.24,0,1];
+  const normal=unit(cross(line,cross(pole,line)));
+  const along=(d*d+1.67**2-1.59**2)/(2*d);
+  const knee=add(add(hip,line,along/d),normal,sqrt(Math.max(0,1.67**2-along**2)));
+  return {hip,knee,ankle};
+ }
+ return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
+}
+
+if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -388,13 +574,13 @@ function mountSandbox(root,active,draft,onLayout){
  if(!window.DZ_PITCH_SANDBOX?.canOpen()||!active())return;
  return mount(root,active,null,{draft,onLayout});
 }
-window.DZ_ARSENAL=Object.freeze({ready,open,close,reset,canView,mountSandbox});
+window.DZ_ARSENAL=Object.freeze({ready,open,close,reset,canView,mountSandbox,spinBreak,clockLabel});
 
 function mount(root,active,player,sandbox=null){
 const host=root.host;
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=sandbox1">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
@@ -421,9 +607,14 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=sandbox1">
 <div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="false">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="true">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
 <div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin guide</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
-<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
+<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="30">1/30 speed</option><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
 <canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to pan by default; select Rotate to orbit, and scroll or pinch to zoom. Home resets the view."></canvas>
-<div id="readout"><div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled pitch speed"></div></div>
+<div id="readout">
+<div id="spinView" hidden>
+<canvas id="baseball" width="176" height="176" aria-label="Illustrative seam rotation from the pitcher’s view"></canvas>
+<div><strong id="spinName"></strong><span id="spinRate"></span><small id="spinTilt"></small></div>
+</div>
+<div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled pitch speed"></div></div>
 <p id="unavailable" hidden></p>
 <div id="camTools">
 <div class="segments" role="group" aria-label="Drag behavior"><button type="button" id="orbit" aria-pressed="false">Rotate</button><button type="button" id="pan" aria-pressed="true">Pan</button></div>
@@ -544,8 +735,21 @@ function dot(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,2*PI);ctx.fillStyle=c;ctx.
 function rect(x,y,w,h,c,r=0){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);ctx.fillStyle=c;ctx.fill()}
 const Y=ZONE_Y;
 function pos(p,t,ref=false){return p.flight.at(t,ref)}
-function sphere([x,y,s],color,ghost){
+function baseball(c,x,y,r,p,elapsed,...view){
+ const grad=c.createRadialGradient(x-r*.32,y-r*.4,.1,x,y,r);
+ grad.addColorStop(0,'#fffef4');grad.addColorStop(.56,'#eeeade');
+ grad.addColorStop(.86,'#bdc2c1');grad.addColorStop(1,'#83949e');
+ c.beginPath();c.arc(x,y,r,0,2*PI);
+ c.fillStyle=grad;c.fill();
+ c.strokeStyle=p.col;c.lineWidth=r<14?2.4:1.8;c.stroke();
+ seams(c,x,y,r,p,elapsed,...view);
+}
+function sphere([x,y,s],color,ghost,p,elapsed,...view){
  const r=Math.max(['rhb','lhb'].includes(baseMode)?1.2:7,s*.121);
+ if(!ghost&&p.spin!=null){
+  baseball(ctx,x,y,r,p,elapsed,...view);
+  return;
+ }
  let grad=ctx.createRadialGradient(x-r*.3,y-r*.4,.1,x,y,r);
  grad.addColorStop(0,'#ffffff');grad.addColorStop(.3,ghost?'#e2e9ec':color);grad.addColorStop(.78,ghost?'#99aebd':color);grad.addColorStop(1,ghost?'#637687':'#2b424e');
  ctx.save();ctx.shadowColor='#010c18';ctx.shadowBlur=9;ctx.shadowOffsetY=4;dot(x,y,r+1,'#0a1822');ctx.restore();
@@ -576,30 +780,18 @@ function usePreset(name){
 // The mound figure uses the same world coordinates and projection as the ball.
 // Build the pose only when the release changes, then reuse its shaded image
 // throughout playback, including pans and the automatic zoom to home plate.
+// Keep proportions stable when a coach edits the release, switches
+// pitches or changes the mound. A sandbox has no player measurements.
+const bodyScale=(!sandbox&&moundDistance(player)===50) ? .88 : 1;
 let pitcherModel, pitcherImage;
-function makePitcher({releaseX,releaseY,extension}){
+function makePitcher(pose){
+ const {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs}=pose;
  const points=[],faces=[];
  const sub=(a,b)=>a.map((x,i)=>x-b[i]);
  const add=(p,v,k=1)=>p.map((x,i)=>x+v[i]*k);
  const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
  const unit=v=>{const n=Math.hypot(...v)||1;return v.map(t=>t/n)};
  const X=[1,0,0],up=[0,1,0],Z=[0,0,1];
- const clamp=(n,lo,hi)=>max(lo,min(hi,n));
- // Scale the uniform, not the flight. Keep a sidearm slot from shrinking
- // the entire torso. Local +x is the throwing side and +z is toward home.
- // Keep stature fixed across a player's pitches, even for a dropped slot.
- const size=clamp(.55*Math.hypot(shared.releaseY-.6,shared.releaseX*.86)/5.43+.45*shared.extension/5.8,.79,1.12);
- const tip=[hand*releaseX/size,.6+(releaseY-.6)/size,5.8];
- // Estimate shoulder roll from the arm plane in frontal projection.
- // A release is a point, so limit the inferred trunk lean at extreme slots.
- const roll=clamp(.72*Math.atan2(tip[1]-4.68,max(.75,tip[0]+.36)),-.43,.68);
- const shift=clamp((tip[0]-2.6)*.22,-.32,.48);
- const drop=clamp((4.4-tip[1])*.30,0,.43);
- const world=([x,y,z])=>[hand*x*size,.6+(y-.6)*size,extension-rubber+(z-5.8)*size];
- const ground=(x,z)=>{
-  const [wx,,wz]=world([x,0,z]);
-  return .6+(clamp(.128*(9-Math.hypot(wx,wz+rubber-1.5)),0,.83)-.6)/size;
- };
  const navy=0x142940,ink=0x081726,teal=0x02a7aa,deep=0x00636e,mint=0x68ebe2;
  const white=0xf1fcff,pants=0xdee7ef,skin=0xe3a379,shade=0xb46d49,hair=0x372422;
  const leather=0xa25328,tan=0xd78b47,lace=0x502819;
@@ -670,13 +862,10 @@ function makePitcher({releaseX,releaseY,extension}){
  }
 
  // Braced lead leg and a trailing cleat rolling onto its toe.
- const backZ=clamp(5.8+(1.1-extension)/size,.35,2.55);
- const feet=[[-.56,5.13],[1.10,backZ]];
- for(const [idx,[x,z]] of feet.entries()){
-  const trail=!!idx,base=ground(x,z);
-  const hip=trail?[.27,3.10,3.65]:[-.24,3.10,3.94];
-  const knee=trail?[.69,2.04,mix(z,3.65,.55)]:[-.60,1.98,5.22];
-  const ankle=[x,base+(trail?.62:.225),z];
+ const feet=[];
+ for(const [idx,{hip,knee,ankle}] of legs.entries()){
+  const [x,,z]=ankle,trail=!!idx,base=ground(x,z);
+  feet.push(world([x,base,z]));
   const thigh=sub(knee,hip),shin=sub(ankle,knee),joint=sub(ankle,hip);
   const leg=(t,w,d=w,axis=t<1?thigh:shin)=>[t<1?add(hip,thigh,t):add(knee,shin,t-1),w,d,null,axis];
   loft([leg(-.105,.239,.231),leg(.042,.338,.36),leg(.32,.322,.323),leg(.72,.26,.269),
@@ -703,14 +892,13 @@ function makePitcher({releaseX,releaseY,extension}){
   }
  }
  // Tucked jersey, belt loops and side piping.
- const waist=[.02,3.31,3.77],chest=[shift*.45-.87*sin(roll),3.31+1.19*cos(roll)-drop,4.57+.38*drop];
- const spine=sub(chest,waist),right=[cos(roll),sin(roll),0],front=unit(cross(right,spine));
+ const front=unit(cross(right,spine));
  const side=unit(cross(spine,front));
  loft([[[-.02,2.85,3.77],.412,.305],[[0,3.01,3.75],.539,.39],[[0,3.14,3.78],.56,.407],[waist,.53,.37],
   [[.02,3.41,3.82],.51,.36]],pants,up,[1,0,-.21],24);
  limb([.02,3.264,3.79],[.015,3.395,3.81],[[0,.564,.409],[1,.555,.41]],navy,X,32,
   i=>i%5===1?pants:null);
- const upper=add(chest,spine,.18),neck=add(upper,spine,.18);
+ const neck=add(upper,spine,.18);
  const torso=(t,w,d)=>[add(waist,spine,t),w,d,null,add(up,sub(spine,up),ease((t-.09)/.45))];
  loft([torso(.046,.479,.32),torso(.09,.531,.369),torso(.135,.559,.402),torso(.19,.532,.394),
   torso(.235,.55,.419),torso(.36,.51,.375),torso(.55,.556,.39),torso(.89,.66,.435),
@@ -749,7 +937,6 @@ function makePitcher({releaseX,releaseY,extension}){
  trim(add(pocket,[-.228,-.117,.15]),add(pocket,[.126,-.166,.164]),.024,lace);
 
  // Head faces the plate. The bill, hairline and ears read from the rear too.
- const head=add(upper,[-.42*sin(roll),.64,.40]);
  const at=(x,y,z)=>add(head,[x,y,z]);
  limb(upper,head,[[.07,.204],[.65,.197],[.92,.212]],skin);
  loft([[at(0,-.377,.124),.123,.136],[at(0,-.301,.055),.222,.248],
@@ -775,10 +962,6 @@ function makePitcher({releaseX,releaseY,extension}){
  oval(at(0,.109,.369),.312,.024,.284,teal,[0,1,.19],X,22);
  monogram((x,y)=>at(-x*.112,.224+y*.108,.342-.036*y-.025*x*x));
  // The wrist and fingertips end at the measured release in all views.
- const shoulder=add(upper,right,.64);
- const reach=unit(sub(tip,shoulder));
- const wrist=add(tip,unit(add(reach,[-.2,-.12,.32])),-.40);
- const elbow=add(add(shoulder,sub(wrist,shoulder),.51),[.114*cos(roll)-.06*sin(roll),.114*sin(roll)+.06*cos(roll),-.195]);
  sleeve(shoulder,elbow);
  limb(shoulder,elbow,[[.46,.187],[.737,.171],[.94,.139],[1.07,.121]],skin,Z);
  limb(elbow,wrist,[[-.10,.099],[.04,.139],[.245,.158],[.48,.139],[.78,.101],[1,.092]],skin,Z);
@@ -790,7 +973,7 @@ function makePitcher({releaseX,releaseY,extension}){
   limb(a,b,[[0,.037],[.7,.030],[1,.02]],skin);
  }
  oval(add(add(wrist,palm,.169),across,-.118),.046,.109,.043,skin,add(palm,[.1,-.42,.15]));
- return {points,faces,feet:feet.map(([x,z])=>world([x,ground(x,z),z]))};
+ return {points,faces,feet};
 }
 
 // A small, depth-tested canvas keeps the glove, face and limbs in the
@@ -861,7 +1044,17 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  // change the projection while the ball travels or between pitches.
  const marks=[];
  const full=max(ease((abs(sa)-.15)/.4),ease((st-.085)/.20));
- for(const x of [-.85*hand,releaseX])for(const y of [mix(releaseY-.9,.83,full),Math.max(6.25,releaseY+.4)])marks.push(raw([x,y,-L]));
+ for(const p of items){
+  const {head,world,tip,legs}=p.flight.pose;
+  const [x,y,z]=world(head);
+  for(const offset of [-.8,.8])marks.push(raw([x+offset,y+.6,z]));
+  const release=world(tip);
+  marks.push(raw(release));
+  for(const leg of legs){
+   const [footX,footY,footZ]=world(leg.ankle);
+   marks.push(raw([footX,mix(min(y,release[1])-.9,footY-.35,full),footZ]));
+  }
+ }
  // Keep the back cleat and a strip of dirt in frame behind the pitcher.
  if(baseMode==='pitcher')marks.push(raw([hand,.64,1-rubber]));
  const extent=tunneling?1.55:Math.max(3,(Math.max(...pitches.map(p=>abs(p.h)))+16)/12+.3);
@@ -957,12 +1150,13 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   line([[k*w/3,1.6,0],[k*w/3,3.6,0]],'#bbd3e448',1.5);
   line([[-w,Y+k/3,0],[w,Y+k/3,0]],'#bbd3e448',1.5)
  }
- // A single pitcher represents a shared overlay. Solo and sequence
- // playback use the visible pitch's own release, including its extension.
- const release=list.length===1?list[0].flight.release:tunneling?(pair[slot]||list[0]).flight.release:shared;
- const poseKey=[hand,mound,shared.releaseX,shared.releaseY,shared.extension,release.releaseX,release.releaseY,release.extension].join('/');
+ // A shared overlay follows the pitch being edited. Solo and sequence
+ // playback use the visible pitch, and a tunnel overlay uses its active slot.
+ const focus=tunneling?pair[slot]:list.find(p=>p.id===focusedPitch);
+ const {release,pose}=(list.length===1?list[0]:focus||list[0]).flight;
+ const poseKey=[hand,mound,release.releaseX,release.releaseY,release.extension].join('/');
  if(pitcherModel?.key!==poseKey){
-  pitcherModel={key:poseKey,...makePitcher(release)};
+  pitcherModel={key:poseKey,...makePitcher(pose)};
   pitcherImage=null;
  }
  for(const [x,y,z] of pitcherModel.feet){
@@ -996,7 +1190,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   ctx.globalAlpha=(ghost ? .96 : 1)*(1-.71*finish);
   if(!ghost)line(ps,col+'25',10);
   line(ps,col,ghost?3:4,null,ghost?[12,9]:[]);
-  if(depth(pos(p,a,ghost))>=.8)balls.push([view(pos(p,a,ghost)),col,ghost])
+  if(depth(pos(p,a,ghost))>=.8)balls.push([view(pos(p,a,ghost)),col,ghost,p,a*duration(p)])
  }
  ctx.globalAlpha=1;
  if(!tunneling&&phase<.98)for(const [index,p] of list.entries()){
@@ -1030,7 +1224,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   }
  }
  balls.sort((a,b)=>a[0][2]-b[0][2]);
- for(let [v,c,g] of balls)if(v[0]>=-45&&v[0]<=1645&&v[1]>-45&&v[1]<785)sphere(v,c,g);
+ for(let [v,c,g,p,t] of balls)if(v[0]>=-45&&v[0]<=1645&&v[1]>-45&&v[1]<785)sphere(v,c,g,p,t,ca,sa,ct,st);
  // Label final positions in the plate plane. Keep the long trails subdued.
  if(finish&&ref[2]>64&&abs(ca)>.47&&ct>.45){
   ctx.globalAlpha=finish;
@@ -1266,7 +1460,7 @@ function buildFlights(){
     originalFlights.set(p,original);
    }
    const f=manual?retarget(data,point,tunneling,original.flight):original.flight;
-   p.flight=f?{...f,p,inputs:data,manual}:null;
+   p.flight=f?{...f,p,inputs:data,manual,spinVector:spinVector(p,f.launch),pose:pitcherPose(f.release,hand,bodyScale)}:null;
    if(tunneling&&!manual)p.target=f?{x:f.end[0]*12,y:(f.end[1]-Y)*12}:{...point};
    p.cacheKey=key;
   }
@@ -1285,7 +1479,8 @@ function buildFlights(){
  const calibration=paths.filter(f=>f.source!=='Modeled');
  const source=calibration.length?' Drag estimated using '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
- $('modelNote').textContent='The model includes gravity, drag and '+(sandbox?'custom':'measured')+' movement. Shoulder tilt is estimated.'+source+
+ $('modelNote').textContent='The model includes gravity, drag and '+(sandbox?'custom':'measured')+' movement. The pitcher’s pose is estimated from release.'+source+
+  (paths.some(f=>f.p.spin!=null)?' Seam orientation is illustrative. Missing tilt follows break and missing efficiency defaults to 100% for the animation.':'')+
   (tunneling?items.length===1?' Drag the marker to set the plate crossing.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' The no-spin guide follows the release direction with gravity over the same flight time. HB and IVB show the final offset from that aim point. Use Side for a level view.');
  const chips=paths.map((f,j)=>{
@@ -1295,6 +1490,25 @@ function buildFlights(){
   return el;
  });
  $('speeds').replaceChildren(...chips);
+}
+const closeup=$('baseball').getContext('2d');
+let focusedPitch=sandbox?.draft.pitches[0].key,shownBall=null;
+function showRotation(frame){
+ const preferred=tunneling?pair[slot]:frame.visible.find(f=>f.p.id===focusedPitch)?.p;
+ const f=frame.visible.find(f=>f.p===preferred&&f.p.spin!=null)??frame.visible.find(f=>f.p.spin!=null);
+ $('spinView').hidden=!f;
+ if(!f)return;
+ const p=f.p;
+ if(f!==shownBall){
+  shownBall=f;
+  $('spinName').textContent=p.name;
+  $('spinName').style.color=p.col;
+  $('spinRate').textContent=Math.round(p.spin)+' rpm'+(p.spinEff!=null?' · '+num(p.spinEff).replace(/\.0$/,'')+'% eff.':'');
+  const tilt=p.axis!=null?clockLabel(p.axis):(p.h||p.i)?'≈'+clockLabel(360+Math.atan2(p.h,p.i)/radians):'';
+  $('spinTilt').textContent=(tilt&&p.spin&&p.spinEff!==0?tilt+' tilt · ':'')+'Pitcher’s view';
+ }
+ closeup.clearRect(0,0,176,176);
+ baseball(closeup,88,88,83,p,min(f.seconds,frame.local*frame.seconds));
 }
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
@@ -1317,6 +1531,7 @@ function paint(){
  $('time').value=Math.round(phase*1000);
  const frame=frameAt(phase);
  showSpeeds(frame);
+ showRotation(frame);
  if(tunneling){
   const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+' · '+pair[frame.slot].name+
    (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
@@ -1833,8 +2048,7 @@ function refresh(){
 }
 function refreshSandbox(draft){
  if(!sandbox||!active())return;
- const types=draft.pitches.map(({key,name,color})=>({key,name,color}));
- const data=flightData(draft.pitches,types,draft.hand);
+ const data=sandboxData(draft);
  sandbox.draft=draft;
  mound=draft.mound;rubber=mound-PLATE_FT;
  manualAim=!!draft.aim;
@@ -1908,7 +2122,11 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint()}},{signal});
 if(sandbox)refreshSandbox(sandbox.draft);else refresh();
 document.fonts.ready.then(()=>{if(!signal.aborted&&active())paint()});
-return {update:refreshSandbox,dispose(){
+return {update:refreshSandbox,focusPitch(key){
+ if(key===focusedPitch)return;
+ focusedPitch=key;
+ if(!flat&&paths.length)paint();
+},dispose(){
  stop();cleanup.abort();pointers.clear();
  if(root.fullscreenElement===block)document.exitFullscreen().catch(()=>{});
  expanded(false);

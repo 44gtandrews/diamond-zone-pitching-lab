@@ -91,14 +91,22 @@ async function main(){
   const sandboxes=(db,uid)=>collection(db,'pitchSandboxes',uid,'arsenals');
   const saved=(db,uid)=>doc(sandboxes(db,uid),'practice');
   const setup={...starter(),revision:1,updatedAt:serverTimestamp()};
-  const full={...setup,pitches:Array.from({length:10},(_,i)=>newPitch(i,'p'+(i+1),'R'))};
+  const full={...setup,pitches:Array.from({length:10},(_,i)=>({...newPitch(i,'p'+(i+1),'R'),mode:'spin'}))};
   const own=saved(pitching,'pitching-uid');
   await success('pitching coach lists empty sandbox',getDocs(sandboxes(pitching,'pitching-uid')));
   await success('pitching coach saves own arsenal',setDoc(own,setup));
   await success('admin saves full ten-pitch arsenal',setDoc(saved(admin,'admin-uid'),full));
-  await success('pitching staff updates all ten pitches with aim and tunnel',setDoc(own,{
-   ...full,revision:2,aim:{x:4,y:5},tunnel:full.pitches.map(p=>({key:p.key,x:1,y:0,manual:true}))
-  }));
+  const positioned={...full,revision:2,aim:{x:4,y:5},tunnel:full.pitches.map(p=>({key:p.key,x:1,y:0,manual:true}))};
+  await success('pitching staff updates all ten pitches with aim and tunnel',setDoc(own,positioned));
+  await success('admin updates full spin arsenal with targets',setDoc(saved(admin,'admin-uid'),positioned));
+  const staffEmail='manual-sandbox@example.test';
+  await env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),'allowlist',staffEmail),
+   {active:true,role:'pitching_coach',manualVerifiedUid:'manual-staff'}));
+  const manualStaff=saved(auth('manual-staff',staffEmail,false),'manual-staff');
+  const legacy=setup.pitches.map(({spin,axis,spinEff,...rest})=>rest);
+  await success('approved coach saves a legacy arsenal',setDoc(manualStaff,{...setup,pitches:legacy}));
+  await success('approved coach switches a full arsenal to Spin Mode',setDoc(manualStaff,positioned));
+  await denied('a different UID cannot reuse manual approval',setDoc(saved(auth('other-staff',staffEmail,false),'other-staff'),setup));
   await success('admin lists own arsenals',getDocs(sandboxes(admin,'admin-uid')));
   await success('coach gets own arsenal',getDoc(own));
   await success('coach revises and positions pitches',updateDoc(own,{
@@ -122,6 +130,9 @@ async function main(){
    ['11 pitches',{pitches:[...full.pitches,full.pitches[0]]}],
    ['invalid pitch color',{pitches:[{...setup.pitches[0],color:'invalid'}]}],
    ['out-of-range velocity',{pitches:[{...setup.pitches[0],velo:121}]}],
+   ['unknown physics mode',{pitches:[{...setup.pitches[0],mode:'invalid'}]}],
+   ['invalid efficiency',{pitches:[{...full.pitches[0],spinEff:101}]}],
+   ['unknown pitch property',{pitches:[{...full.pitches[0],playerId:'player-a'}]}],
    ['invalid mound',{mound:5}],['invalid hand',{hand:'B'}],['wrong timestamp',{updatedAt:null}]
   ])await denied('invalid sandbox: '+message,updateDoc(own,{revision:4,updatedAt:serverTimestamp(),...patch}));
   await env.withSecurityRulesDisabled(async c=>updateDoc(doc(c.firestore(),'allowlist','pitcher@example.test'),{active:false}));

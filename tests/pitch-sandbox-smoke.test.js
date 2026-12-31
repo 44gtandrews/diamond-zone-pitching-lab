@@ -2,8 +2,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {eligible,starter,mirror,cleanArsenal,newPitch}=require('../pitch-sandbox.js');
-const {flightData,naturalFlight}=require('../arsenal.js');
+const {eligible,starter,mirror,cleanArsenal,newPitch,setMode}=require('../pitch-sandbox.js');
+const {flightData,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,
+ spinVector,rotation,seam}=require('../arsenal.js');
 for(const role of ['admin','pitching_coach','coach','player_parent','pending',null,undefined]){
  assert.equal(eligible(true,role),role==='admin'||role==='pitching_coach');
  assert.equal(eligible(false,role),false);
@@ -33,7 +34,9 @@ for(const patch of [{name:''},{hand:'B'},{mound:NaN},{mound:66},{pitches:[]},
  assert.equal(cleanArsenal({...starter(),...patch}),null);
 }
 for(const patch of [{color:'red"/>'},{key:'field'},{name:' '},{velo:19.9},{hb:61},{ivb:-61},
- {relSide:-6},{relHeight:0},{ext:15},{vra:26},{zoneTime:-1},{axis:361},{spin:Infinity}]){
+ {relSide:-6},{relHeight:0},{ext:15},{vra:26},{zoneTime:-1},{axis:361},{spin:Infinity},
+ {spinEff:-.1},{spinEff:101},{spinEff:'100'},{mode:'other'},{mode:'spin',spinEff:null},
+ {mode:'spin',axis:undefined},{mode:'spin',spin:undefined}]){
  assert.equal(cleanArsenal({...starter(),pitches:[{...full[0],...patch}]}),null);
 }
 // Two fastballs with the same name must remain independent. The viewer
@@ -45,6 +48,85 @@ assert.equal(model.pitches[3].release.releaseX,0);
 assert.equal(model.pitches[3].v,95.3);
 assert.equal(naturalFlight(model.pitches[3]).vertical,'vra');
 assert.ok(Math.abs(naturalFlight(model.pitches[3]).launch.vertical)<1e-6);
+
+// Version 1 arsenals may lack any of the three spin settings. Movement
+// inputs survive mode switches, mirroring and a full database round trip.
+const mix=starter(),fast=mix.pitches[0];
+delete fast.spin;delete fast.axis;delete fast.spinEff;
+assert.deepEqual(cleanArsenal(mix),mix);
+assert.equal(sandboxData(mix).pitches[0].spin,null);
+setMode(fast,'spin');
+assert.deepEqual([fast.spin,fast.axis,fast.spinEff],[2300,28,90]);
+const near=(a,b,tolerance=1e-7)=>assert.ok(Math.abs(a-b)<tolerance,a+' vs '+b);
+const estimate=(patch={},mound=60.5)=>spinBreak({...fast,...patch},mound);
+const expected=estimate();
+near(expected.hb,9.91,.01);near(expected.ivb,18.63,.01);
+const up=estimate({axis:0});
+assert.equal(up.hb,0);
+assert.ok(up.ivb>20&&up.ivb<22);
+for(const [axis,h,v,tilt] of [[0,0,1,'12:00'],[90,1,0,'3:00'],[180,0,-1,'6:00'],
+ [270,-1,0,'9:00'],[360,0,1,'12:00']]){
+ const b=estimate({axis});
+ near(b.hb,h*up.ivb);near(b.ivb,v*up.ivb);
+ assert.equal(clockLabel(axis),tilt);assert.equal(clockAxis(tilt),axis%360);
+}
+assert.equal(clockAxis('12:60'),null);
+assert.equal(clockLabel(27.5),'12:55');
+assert.deepEqual(estimate({spin:0}),{hb:0,ivb:0});
+assert.deepEqual(estimate({spinEff:0}),{hb:0,ivb:0});
+near(estimate({spinEff:45}).ivb,expected.ivb/2);
+assert.ok(estimate({spin:2000}).ivb<estimate({spin:2600}).ivb);
+for(const shorter of [estimate({velo:98}),estimate({ext:7}),estimate({},50)])
+ assert.ok(shorter.ivb<expected.ivb);
+const roundtrip=cleanArsenal(JSON.parse(JSON.stringify(mix)));
+assert.deepEqual(roundtrip,mix);
+const projected=sandboxData(roundtrip);
+near(projected.pitches[0].h,expected.hb);
+near(projected.pitches[0].i,expected.ivb);
+assert.equal(projected.pitches[1].h,mix.pitches[1].hb);
+const trajectory=naturalFlight(projected.pitches[0]);
+for(const path of [trajectory,retarget(projected.pitches[0],{x:-4,y:2},true,trajectory)]){
+ const guide=path.at(1,true);
+ near(12*(path.end[0]-guide[0]),expected.hb);
+ near(12*(path.end[1]-guide[1]),expected.ivb);
+}
+mirror(roundtrip);
+const left=sandboxData(roundtrip).pitches[0];
+near(left.h,-expected.hb);near(left.i,expected.ivb);
+assert.equal(left.axis,332);
+mirror(roundtrip);
+assert.deepEqual(roundtrip,mix);
+// The player adapter never infers break from RPM, even with spin metadata.
+const measured=p=>flightData([p],[fast],'R').pitches[0];
+for(const spin of [0,2000,2600,5000]){
+ const p=measured({...fast,spin});
+ assert.deepEqual([p.h,p.i],[9,17]);
+ assert.deepEqual(naturalFlight(p).at(.6),naturalFlight(measured(fast)).at(.6));
+}
+setMode(fast,'movement');
+assert.deepEqual([sandboxData(mix).pitches[0].h,sandboxData(mix).pitches[0].i],[9,17]);
+fast.spin=fast.spinEff=fast.axis=0;setMode(fast,'spin');
+assert.deepEqual([fast.spin,fast.spinEff,fast.axis],[0,0,0]);
+const clockRows=['11:55','12:05'].map(tilt=>({key:fast.key,tilt,SpinRate:2100,spinEff:87}));
+const recorded=flightData([{...fast,spin:null,spinEff:null,axis:null}],[fast],'R',clockRows).pitches[0];
+assert.equal(clockLabel(recorded.axis),'12:00');
+assert.equal(recorded.spin,2100);assert.equal(recorded.spinEff,87);
+// Seam vertices stay on a sphere. One turn at 2400 RPM takes 25 ms,
+// including for a gyro pitch with zero Magnus movement.
+const level={horizontal:0,vertical:0};
+for(const pt of seam)near(Math.hypot(...pt),1);
+for(const spinEff of [0,50,100]){
+ const axis=spinVector({spinEff,axis:30},level);
+ near(Math.hypot(...axis),1);
+ near(Math.hypot(axis[0],axis[1]),spinEff/100);
+ const turn=rotation(axis,2400,.025);
+ turn.forEach((v,i)=>v.forEach((x,j)=>near(x,Number(i===j))));
+ const quarter=rotation(axis,2400,.025/4);
+ for(const v of quarter)near(Math.hypot(...v),1);
+ near(quarter[0][0]+quarter[1][1]+quarter[2][2],1);
+}
+near(rotation(spinVector({axis:0,spinEff:100},level),2400,.025/4)[1][2],-1);
+console.log('Spin Mode predictions, measured movement, seam rotation, tilt, mixed arsenals and legacy saves passed.');
 const index=fs.readFileSync('index.html','utf8');
 const script=fs.readFileSync('pitch-sandbox.js','utf8');
 const viewer=fs.readFileSync('arsenal.js','utf8');

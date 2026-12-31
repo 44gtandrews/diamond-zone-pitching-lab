@@ -228,6 +228,49 @@ assert.equal(naturalFlight({...anchor,vaa:-5.4}).vertical,'vaa');
 assert.equal(naturalFlight({...anchor,vaa:-5.4,vra:NaN}).vertical,'vaa');
 assert.equal(naturalFlight({...anchor,plateHeight:2.6,vaa:-5.4}).vertical,'height');
 console.log('Low slots, recorded and inferred angles, off-zone launches, gravity guide and manual plate control passed.');
+
+// The arm, hand, shoulder-to-ball reach and spine keep the same lengths.
+// A changed release moves the entire figure without changing the flight.
+const {pitcherPose}=require('../arsenal.js');
+const between=(u,v)=>Math.hypot(...u.map((x,i)=>x-v[i]));
+function joints(release,hand,size=1){
+ const pose=pitcherPose(release,hand,size);
+ const list=['waist','upper','head','shoulder','elbow','wrist','tip'];
+ const points=Object.fromEntries(list.map(k=>[k,pose.world(pose[k])]));
+ const {waist,upper,shoulder,elbow,wrist,tip}=points;
+ near(between(waist,upper),1.43*1.18*size);
+ near(between(shoulder,elbow),1.05*size);
+ near(between(elbow,wrist),.92*size);
+ near(between(wrist,tip),.4*size);
+ near(tip[0],release.releaseX);near(tip[1],release.releaseY);
+ near(tip[2],-releaseDistance(release.extension,release.mound));
+ for(const [i,leg] of pose.legs.entries()){
+  const [x,y,z]=leg.ankle;
+  near(y-pose.ground(x,z),i ? .62 : .225);
+  assert.ok(leg.knee.every(Number.isFinite));
+  points['foot'+i]=pose.world(leg.ankle);
+ }
+ return points;
+}
+const normal={releaseX:1.8,releaseY:5.8,extension:6,mound:60.5};
+const neutral=joints(normal,1),reach=between(neutral.shoulder,neutral.tip);
+for(const size of [.88,1])for(const releaseY of [1,2.7,4.3,5.8,6.8,7.6,9]){
+ for(const releaseX of [-5,-.5,0,1.8,3.5,5])for(const extension of [1,6,12]){
+  const release={releaseX,releaseY,extension,mound:size===1?60.5:50};
+  const right=joints(release,1,size);
+  const left=joints({...release,releaseX:-releaseX},-1,size);
+  near(between(right.shoulder,right.tip),reach*size);
+  for(const [name,[x,y,z]] of Object.entries(right)){
+   near(left[name][0],-x);near(left[name][1],y);near(left[name][2],z);
+  }
+ }
+}
+for(const patch of [{releaseY:4.2},{releaseX:3.3},{releaseY:6.7},{releaseX:.4}]){
+ const moved=joints({...normal,...patch},1);
+ for(const joint of ['head','waist','shoulder','foot0','foot1'])
+  assert.ok(between(moved[joint],neutral[joint])>.05,joint+' should follow the release');
+}
+console.log('Fixed-length pitcher rig, whole-body release adjustments, mirrored slots and mound contact passed.');
 const initial=naturalFlight({...anchor,vra:-2.3,zoneTime:.434});
 const moved=require('../arsenal.js').retarget(initial.p,{x:12,y:10},true,initial);
 closeTo(moved.drag,initial.drag);

@@ -2,7 +2,18 @@
 
 Approved admins and pitching coaches can open **Pitch Sandbox** from the top navigation or [open the sandbox directly](https://dzpitchingportal.app/?view=sandbox). Each account has its own library. **Save arsenal** updates the current arsenal. **Save a copy** creates an independent variant. The most recently saved arsenal opens first.
 
-Start with the sample mix, then add, duplicate or remove pitches. Each arsenal supports 1–10 pitches, including multiple versions of the same pitch type. The sandbox uses the profile Arsenal renderer and solver. HB and IVB are in inches. Release dimensions and plate measurements are in feet. Horizontal measurements are positive to the pitcher's right. Switching hands mirrors horizontal inputs and targets. Spin rate and axis are reference values because the solver already takes movement directly from HB and IVB.
+Start with the sample mix, then add, duplicate or remove pitches. Each arsenal supports 1–10 pitches, including multiple versions of the same pitch type. The sandbox uses the profile Arsenal renderer and solver. HB and IVB are in inches. Release dimensions and plate measurements are in feet. Horizontal measurements are positive to the pitcher's right. Switching hands mirrors horizontal inputs and targets.
+
+Choose a mode for each pitch. To compare designs, duplicate a pitch, switch the copy to **Spin Mode**, change one input and play both together.
+
+- **Movement Mode** uses the HB and IVB you enter. Under **More inputs**, RPM, spin axis and efficiency affect the seam animation only. Existing arsenals open in this mode. Player Arsenal always uses recorded break.
+- **Spin Mode** estimates HB and IVB from velocity, RPM, spin efficiency, tilt and the distance from release to the front of the plate. Turn the tilt slider clockwise from 12 o'clock in the pitcher's view. At 0° backspin produces positive IVB, 90° produces rightward break, 180° produces negative IVB and 270° produces leftward break. You can switch back to your original manual values at any time. The supplied spin settings are editable examples.
+
+The spin estimate uses the lift curve in [Alan Nathan's 2020 addendum, equation 9](https://baseball.physics.illinois.edu/trackman/SpinAxisAddendum.pdf). It scales lift by the active fraction and integrates approximate curvature as drag slows the ball in still air. The same flight solver fits the resulting break once, including gravity, release and targeting. This is a Magnus estimate. It excludes seam-shifted wake and irregular knuckleball motion.
+
+The close-up shows the pitcher's view. Use **1/30 speed** or drag the timeline to inspect the seams. Total RPM sets the rotation rate, including when efficiency is zero. Seam orientation and gyro direction are illustrative. When a report supplies RPM without clock tilt, the viewer estimates tilt from the break direction. Missing efficiency defaults to 100% for display. Missing RPM leaves the original colored marker.
+
+Changing release height or side moves the pitcher and adjusts body lean, arm slot and stance. The arm segments and shoulder-to-hand reach stay fixed. In a multi-pitch view the body follows the visible pitch being edited, the selected tunnel slot or the current throw in a sequence. Use **Solo** to see one release. The pose is an estimate from a single release point, so it cannot establish the pitcher's actual mechanics.
 
 Arsenals include the mound distance, pitches, shared aim and edited tunnel slots. Camera, playback and solo selections are temporary. Firestore stores each arsenal at `pitchSandboxes/{uid}/arsenals/{arsenalId}`. The rules require an approved role and a matching Firebase UID for every operation. Saves and deletions check the revision in a transaction. Player imports, sessions, backups and restores never include sandbox data.
 

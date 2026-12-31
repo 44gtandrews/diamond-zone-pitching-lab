@@ -3,17 +3,17 @@
 'use strict';
 const LIMIT=10;
 const presets=[
- // name, color, velocity, horizontal break (RHP), induced vertical break
- ['Fastball','#f25760',90,9,17],
- ['Slider','#e2c34f',82,-6,2],
- ['Changeup','#52bc89',81,15,7],
- ['Sinker','#f29a4b',89,16,9],
- ['Cutter','#dfaa81',86,-2,10],
- ['Curveball','#5299ec',76,-10,-12],
- ['Sweeper','#c4d263',79,-17,3],
- ['Splitter','#28c9c6',84,7,3],
- ['Knuckleball','#b294e3',68,0,0],
- ['Custom','#b6dcee',85,0,0]
+ // name, color, velocity, RHP break, IVB, example RPM and efficiency
+ ['Fastball','#f25760',90,9,17,2300,90],
+ ['Slider','#e2c34f',82,-6,2,2500,25],
+ ['Changeup','#52bc89',81,15,7,1600,80],
+ ['Sinker','#f29a4b',89,16,9,2100,85],
+ ['Cutter','#dfaa81',86,-2,10,2350,45],
+ ['Curveball','#5299ec',76,-10,-12,2500,70],
+ ['Sweeper','#c4d263',79,-17,3,2550,70],
+ ['Splitter','#28c9c6',84,7,3,1250,45],
+ ['Knuckleball','#b294e3',68,0,0,60,0],
+ ['Custom','#b6dcee',85,0,0,2000,90]
 ];
 const mainFields=[
  ['velo','Velo','mph',20,120],['hb','HB','in',-60,60],['ivb','IVB','in',-60,60],
@@ -22,20 +22,29 @@ const mainFields=[
 const optionalFields=[
  ['vra','Vertical release','°',-25,25],['hra','Horizontal release','°',-25,25],
  ['plateHeight','Plate height','ft',-2,12],['plateSide','Plate side','ft',-8,8],
- ['vaa','Vertical approach','°',-25,25],['zoneTime','Flight time','s',.15,1.6],
- ['spin','Spin','rpm',0,6000],['axis','Spin axis','°',0,360]
+ ['vaa','Vertical approach','°',-25,25],['zoneTime','Flight time','s',.15,1.6]
 ];
-const fields=[...mainFields,...optionalFields];
-const optionalKeys=new Set(optionalFields.map(([key])=>key));
+const spinFields=[['spin','Spin rate','rpm',0,6000],['axis','Spin axis','°',0,360],['spinEff','Efficiency','%',0,100]];
+const fields=[...mainFields,...optionalFields,...spinFields];
+const optionalKeys=new Set([...optionalFields,...spinFields].map(([key])=>key));
 const inRange=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
 const validName=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 const validPoint=p=>p&&inRange(p.x,-1000,1000)&&inRange(p.y,-1000,1000);
 const eligible=(authorized,role)=>authorized===true&&['admin','pitching_coach'].includes(role);
 
+const tiltFromBreak=(hb,ivb)=>hb||ivb?(360+Math.round(Math.atan2(hb,ivb)*360/Math.PI)/2)%360:0;
 function newPitch(index,key,hand,release={}){
- const [name,color,velo,hb,ivb]=presets[index],sign=hand==='L'?-1:1;
- return {key,name,color,velo,hb:hb*sign,ivb,relHeight:release.relHeight??5.8,
+ const [name,color,velo,hb,ivb,spin,spinEff]=presets[index],sign=hand==='L'?-1:1;
+ return {key,name,color,velo,hb:hb*sign,ivb,spin,spinEff,axis:tiltFromBreak(hb*sign,ivb),relHeight:release.relHeight??5.8,
   relSide:release.relSide??1.8*sign,ext:release.ext??6};
+}
+function setMode(p,mode){
+ if(mode==='spin'){
+  // Fill gaps on first use for older libraries and preserve explicit zeros.
+  const sample=presets.find(([name])=>name===p.name)??presets.at(-1);
+  p.spin??=sample[5];p.spinEff??=sample[6];p.axis??=tiltFromBreak(p.hb,p.ivb);
+ }
+ p.mode=mode;
 }
 function starter(){
  return {version:1,name:'New arsenal',hand:'R',mound:60.5,aim:null,tunnel:[],
@@ -64,6 +73,11 @@ function cleanArsenal(d){
      !validName(p.name,32)||typeof p.color!=='string'||!/^#[0-9a-f]{6}$/i.test(p.color))return null;
   keys.add(p.key);
   const copy={key:p.key,name:p.name.trim(),color:p.color};
+  if(p.mode!==undefined){
+   if(!['movement','spin'].includes(p.mode))return null;
+   copy.mode=p.mode;
+  }
+  if(p.mode==='spin'&&spinFields.some(([field])=>p[field]==null))return null;
   for(const [field,,,lo,hi] of fields){
    if(p[field]==null&&optionalKeys.has(field))continue;
    if(!inRange(p[field],lo,hi))return null;
@@ -110,7 +124,7 @@ function library(db,uid){
  return {list,commit};
 }
 if(typeof module!=='undefined'&&module.exports){
- module.exports={eligible,starter,newPitch,mirror,cleanArsenal,library};return;
+ module.exports={eligible,starter,newPitch,mirror,cleanArsenal,library,setMode};return;
 }
 
 const page=document.getElementById('view-sandbox');
@@ -189,7 +203,7 @@ function mountEditor(state,active,store,saved){
    '<input type="number" id="'+key+'" min="'+min+'" max="'+max+'" step="any" '+
    (optional?'placeholder="—"':'required')+'></label>').join('');
  }
- editor.innerHTML=`<link rel="stylesheet" href="./pitch-sandbox.css?v=1">
+ editor.innerHTML=`<link rel="stylesheet" href="./pitch-sandbox.css?v=spin2">
  <form autocomplete="off" novalidate>
  <fieldset id="controls">
   <header>
@@ -220,15 +234,32 @@ function mountEditor(state,active,store,saved){
     <div id="pitches" role="group" aria-label="Edit a pitch"></div>
     <select id="add" aria-label="Add pitch from preset"></select>
    </div>
+   <div class="physics">
+    <div role="group" aria-label="Movement model for this pitch" id="modes">
+     <button type="button" id="movementMode" aria-pressed="true">Movement Mode</button>
+     <button type="button" id="spinMode" aria-pressed="false">Spin Mode</button>
+    </div>
+    <p id="modeHint">Enter HB and IVB directly. Spin settings only change the seams.</p>
+   </div>
    <div class="fields">
     <div class="pitchName"><label for="pitchName">Pitch name</label><span class="swatch"><input type="color" aria-label="Pitch color" id="color">
     <input type="text" id="pitchName" required maxlength="32" pattern=".*\\S.*"></span></div>
     ${numberFields(mainFields)}
    </div>
+   <div id="prediction" hidden>
+    <div id="spinInputs" class="fields">${numberFields(spinFields,true)}</div>
+    <div class="tilt">
+     <label for="tiltSlider">Tilt <output id="clock" for="axis tiltSlider"></output></label>
+     <input id="tiltSlider" type="range" min="0" max="360" step=".5" aria-label="Tilt clockwise from 12 o’clock">
+     <output id="activeRPM" for="spin spinEff"></output>
+    </div>
+    <p>Pitcher’s view · 0° up, 90° right, 180° down, 270° left. Estimates exclude seam-shifted wake.</p>
+   </div>
    <div class="pitchTools">
     <details id="advanced"><summary>More inputs</summary>
+     <div id="seamInputs"></div>
      <div class="fields">${numberFields(optionalFields,true)}</div>
-     <p>Optional. Release angles take priority over plate location and approach angle. HB and IVB drive movement. Spin and axis are saved for reference.</p>
+     <p>Optional. Release angles take priority over plate location and approach angle.</p>
     </details>
     <div class="pitchActions">
      <button type="button" id="duplicate">Duplicate pitch</button>
@@ -292,16 +323,45 @@ function mountEditor(state,active,store,saved){
     ...presets.map(([name],i)=>new Option(name,i)));
   $('add').value='';
  }
+ function updateBreak(){
+  const p=selected();
+  if(p.mode!=='spin')return;
+  const estimated=window.DZ_ARSENAL.spinBreak(p,draft.mound);
+  for(const key of ['hb','ivb'])$(key).value=String(+estimated[key].toFixed(1));
+  $('clock').textContent=window.DZ_ARSENAL.clockLabel(p.axis);
+  $('tiltSlider').value=p.axis;
+  $('tiltSlider').setAttribute('aria-valuetext',$('clock').textContent+' tilt');
+  $('activeRPM').textContent=Math.round(p.spin*p.spinEff/100)+' active rpm';
+ }
  function showPitch(){
   const p=selected();
+  const spin=p.mode==='spin';
+  $('movementMode').setAttribute('aria-pressed',String(!spin));
+  $('spinMode').setAttribute('aria-pressed',String(spin));
+  $('modeHint').textContent=spin?'Spin predicts HB and IVB. Your manual values are kept.':
+   'Enter HB and IVB directly. Spin settings only change the seams.';
+  $('prediction').hidden=!spin;
+  const fieldsBox=$('spinInputs');
+  if(spin)$('prediction').prepend(fieldsBox);else $('seamInputs').append(fieldsBox);
+  for(const [key] of spinFields)$(key).required=spin;
+  for(const key of ['hb','ivb']){
+   $(key).readOnly=spin;
+   $(key).previousElementSibling.firstChild.textContent=(spin?'Est. ':'')+key.toUpperCase()+' ';
+  }
   $('pitchName').value=p.name;
   $('color').value=p.color;
   for(const [key] of fields)$(key).value=p[key]??'';
-  renderTabs();
+  updateBreak();renderTabs();
+  state.viewer?.focusPitch(p.key);
  }
+ for(const mode of ['movement','spin'])$(mode+'Mode').onclick=()=>{
+  const p=selected();
+  if((p.mode??'movement')===mode||!valid())return;
+  setMode(p,mode);showPitch();preview();
+ };
  function load(record){
   cancelAnimationFrame(frame);
-  state.viewer?.dispose();stage.replaceChildren();
+  state.viewer?.dispose();state.viewer=null;stage.replaceChildren();
   current=record||null;
   draft=current?cleanArsenal(current.draft):starter();
   index=0;state.dirty=false;
@@ -315,7 +375,7 @@ function mountEditor(state,active,store,saved){
   });
  }
  function preview(){
-  dirty();
+  dirty();updateBreak();
   cancelAnimationFrame(frame);
   frame=requestAnimationFrame(()=>{if(active())state.viewer.update(draft);});
  }
@@ -326,7 +386,10 @@ function mountEditor(state,active,store,saved){
   dirty();
   if(!el.validity.valid){result('Check highlighted fields before saving.',true);return;}
   if(el.id==='name'){draft.name=el.value;return;}
-  if(el.id==='mound')draft.mound=el.valueAsNumber;
+  if(el.id==='tiltSlider'){
+   $('axis').value=el.value;
+   selected().axis=el.valueAsNumber;
+  }else if(el.id==='mound')draft.mound=el.valueAsNumber;
   else if(el.id==='pitchName'||el.id==='color'){
    const p=selected();
    if(el.id==='pitchName')p.name=el.value;else p.color=el.value;

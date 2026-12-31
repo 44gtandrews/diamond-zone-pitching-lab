@@ -328,16 +328,22 @@ service cloud.firestore {
     // Personal simulations live outside all player and session paths.
     match /pitchSandboxes/{owner}/arsenals/{arsenalId} {
       function ownsSandbox() {
-        return canWritePitching() && request.auth.uid == owner;
+        // Evaluate approval once even for a full ten-pitch coach update.
+        return approved() && request.auth.uid == owner
+          && (role() == 'pitching_coach' || (role() == 'admin' && verified()));
       }
       // Per-user storage. Enforce shape, size, safe labels and core data here.
       // The viewer independently validates every optional measurement, range
       // and tunnel reference before it can enter the solver.
       function validPitch(p, fields) {
+        let eff = p.get('spinEff',0);
+        let velo = p.velo;
         return p.keys().hasOnly(fields)
           && p.name.matches('^.{1,32}$')
           && p.color.matches('^#[0-9a-fA-F]{6}$')
-          && p.velo >= 20 && p.velo <= 120;
+          && velo >= 20 && velo <= 120
+          && p.get('mode','movement').matches('^(movement|spin)$')
+          && eff >= 0 && eff <= 100;
       }
       function validArsenal() {
         let d = request.resource.data;
@@ -347,7 +353,7 @@ service cloud.firestore {
         // Firestore's expression budget for a full ten-pitch arsenal.
         let fields = [
           'key','name','color','velo','hb','ivb','relHeight','relSide','ext',
-          'spin','axis','vra','hra','vaa','zoneTime','plateHeight','plateSide'
+          'mode','spin','axis','spinEff','vra','hra','vaa','zoneTime','plateHeight','plateSide'
         ];
         return ownsSandbox()
           && d.keys().hasOnly(['version','name','hand','mound','pitches','aim','tunnel','revision','updatedAt'])

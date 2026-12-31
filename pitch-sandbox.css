@@ -66,7 +66,27 @@ details .fields{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:6px 9
 .compact #toggle{background:#13727c;color:white}
 .pitchName{display:grid;gap:5px}
 .fields label{align-content:end}
+.physics,#modes,.tilt,.tilt label{display:flex;align-items:center}
+.physics{margin-top:12px;gap:8px 15px;flex-wrap:wrap}
+#modes{background:#08171e;border-radius:8px;padding:3px;gap:2px}
+#modes button{color:var(--muted);height:30px;border:0;background:transparent}
+#modes button[aria-pressed=true]{background:#13686e;color:#fff}
+#modes button:hover{color:#fff}
+input[readonly]{background:#0d3438;color:var(--teal);border-color:#226167}
+#prediction{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 18px;align-items:end;margin-top:12px;padding:10px 12px;background:#0b181f;border-radius:8px}
+#prediction[hidden]{display:none}
+#prediction p{grid-column:1/-1}
+#spinInputs{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+#spinInputs>label{grid-column:auto}
+#seamInputs #spinInputs{margin:7px 0}
+.tilt{gap:12px;min-width:0;height:37px}
+.tilt label{gap:6px}
+.tilt output{color:var(--teal);font-size:13px;font-weight:700;white-space:nowrap}
+#tiltSlider{flex:1;padding:0;cursor:pointer;accent-color:var(--teal)}
+#clock{min-width:35px}
+#activeRPM{min-width:101px;text-align:right}
 @media(max-width:940px){
+ #prediction{grid-template-columns:minmax(0,1fr)}
  .settings{display:grid;grid-template-columns:1fr auto auto}
  .actions{grid-column:1/-1}
  .fields{grid-template-columns:repeat(6,minmax(0,1fr))}
@@ -77,6 +97,12 @@ details .fields{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:6px 9
  .foot{gap:4px}
 }
 @media(max-width:700px){
+ #prediction{padding:8px}
+ .tilt{gap:5px}
+ #modes{flex:1}
+ #modes button{flex:1;min-height:32px}
+ #modeHint,#prediction p{font-size:11px}
+ #spinInputs input{padding-inline:5px}
  h1{font-size:27px}
  .settings{gap:9px;margin:12px 0}
  .library,.library label{width:100%}
