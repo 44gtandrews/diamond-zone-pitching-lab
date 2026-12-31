@@ -415,16 +415,16 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=release4">
 <div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin guide</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
 <div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
-<canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to rotate, shift and drag to pan, and scroll or pinch to zoom. Home resets the view."></canvas>
+<canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to pan by default; select Rotate to orbit, and scroll or pinch to zoom. Home resets the view."></canvas>
 <div id="readout"><div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled pitch speed"></div></div>
 <p id="unavailable" hidden></p>
 <div id="camTools">
-<div class="segments" role="group" aria-label="Drag behavior"><button type="button" id="orbit" aria-pressed="true">Rotate</button><button type="button" id="pan" aria-pressed="false">Pan</button></div>
-<span class="camhint" id="camHint">Drag to rotate · Scroll or pinch to zoom</span>
+<div class="segments" role="group" aria-label="Drag behavior"><button type="button" id="orbit" aria-pressed="false">Rotate</button><button type="button" id="pan" aria-pressed="true">Pan</button></div>
+<span class="camhint" id="camHint">Drag to pan · Scroll or pinch to zoom</span>
 <label id="magnification"><span>Zoom</span><input id="mag" type="range" min="-105" max="161" step="1" value="0" aria-label="Camera zoom"><output id="magText">1.0×</output></label>
 <button type="button" id="reset" title="Restore the last preset">Reset view</button>
 </div>
-<div id="angles">
+<div id="angles" hidden>
 <table aria-label="Vertical flight by pitch"><thead><tr><th>Pitch</th><th title="Vertical release angle">Launch</th><th title="Change in height over the first 10 feet">First 10 ft</th><th title="Maximum height gained above release">Max rise</th><th title="Vertical approach angle at the plate">VAA</th></tr></thead><tbody id="angleRows"></tbody></table>
 <p class="soft" id="flightCheck" hidden></p>
 </div>
@@ -537,7 +537,7 @@ function rect(x,y,w,h,c,r=0){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,
 const Y=ZONE_Y;
 function pos(p,t,ref=false){return p.flight.at(t,ref)}
 function sphere([x,y,s],color,ghost){
- const r=Math.max(7,s*.121);
+ const r=Math.max(['rhb','lhb'].includes(baseMode)?1.2:7,s*.121);
  let grad=ctx.createRadialGradient(x-r*.3,y-r*.4,.1,x,y,r);
  grad.addColorStop(0,'#ffffff');grad.addColorStop(.3,ghost?'#e2e9ec':color);grad.addColorStop(.78,ghost?'#99aebd':color);grad.addColorStop(1,ghost?'#637687':'#2b424e');
  ctx.save();ctx.shadowColor='#010c18';ctx.shadowBlur=9;ctx.shadowOffsetY=4;dot(x,y,r+1,'#0a1822');ctx.restore();
@@ -549,7 +549,7 @@ const aim={x:0,y:0};
 const duration=p=>p.flight.seconds;
 const presets={
  pitcher:[6.25,4.1,'BEHIND THE PITCHER'],catcher:[180,0,'CATCHER’S VIEW'],
- rhb:[175.4,4.5,'RIGHT-HANDED BATTER'],lhb:[184.6,4.5,'LEFT-HANDED BATTER'],
+ rhb:[177.2,-1.5,'RIGHT-HANDED BATTER'],lhb:[182.8,-1.5,'LEFT-HANDED BATTER'],
  side:[90,0,'LEVEL SIDE VIEW'],top:[90,90,'OVERHEAD'],wide:[39,15,'WIDE VIEW'],auto:[6.25,4.1,'AUTO ZOOM']
 };
 const defaultView='catcher';
@@ -837,10 +837,13 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  // Move the eye into the appropriate batter’s box. Mirror at the plate,
  // keeping world coordinates fixed when the camera or hitter side changes.
  const batter=['rhb','lhb'].includes(baseMode);
- const cz=-26.5,cy=3.05,range=74.5-(batter?45.1:37.5)*ease((-ca-.5)*2);
- function depth([x,y,z]){return range+ct*((z-cz)*ca-x*sa)-st*(y-cy)}
+ const range=batter?1:74.5-37.5*ease((-ca-.5)*2);
+ const eyeX=baseMode==='rhb'?2.7:-2.7;
+ const cx=batter?eyeX-range*ct*sa:0;
+ const cz=batter?1.5+range*ct*ca:-26.5,cy=batter?5.2-range*st:3.05;
+ function depth([x,y,z]){return range+ct*((z-cz)*ca-(x-cx)*sa)-st*(y-cy)}
  function raw([x,y,z]){
-  z-=cz;y-=cy;
+  x-=cx;z-=cz;y-=cy;
   // The side preset is a fixed ruler along the lane. No perspective zoom.
   if(baseMode==='side'&&cam.yaw===90&&cam.tilt===0)return [z,-y,1];
   const d=z*ca-x*sa,s=range/(range+ct*d-st*y);
@@ -874,9 +877,9 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   ...items.map(p=>pos(p,1)),...(showNoSpin?[pos(fastest,1,true)]:[])].map(raw);
  const xs=endPoints.map(p=>p[0]),ys=endPoints.map(p=>p[1]);
  const nearScale=min(base*2.25,1000/(max(...xs)-min(...xs)),508/(max(...ys)-min(...ys)));
- const scale=mix(mix(base,broad,auto),nearScale,atPlate)*cam.mag;
- const dx=800+cam.x-scale*mix(mix((left+right)/2,(wide[0]+(hand>0?right:left))/2,auto),(min(...xs)+max(...xs))/2,atPlate);
- const dy=391+cam.y-scale*mix(mix((high+low)/2,(high+wide[1])/2,auto),(min(...ys)+max(...ys))/2,atPlate);
+ const scale=(batter?740/(2*Math.tan(30*PI/180)):mix(mix(base,broad,auto),nearScale,atPlate))*cam.mag;
+ const dx=800+cam.x-(batter?0:scale)*mix(mix((left+right)/2,(wide[0]+(hand>0?right:left))/2,auto),(min(...xs)+max(...xs))/2,atPlate);
+ const dy=(batter?370:391)+cam.y-(batter?0:scale)*mix(mix((high+low)/2,(high+wide[1])/2,auto),(min(...ys)+max(...ys))/2,atPlate);
  function view(v){let [x,y,s]=raw(v);return [dx+scale*x,dy+scale*y,scale*s]}
  // Clip the field at the camera near plane before dividing by depth.
  function line(pts,color,width=1,fill=null,dash=[]){
@@ -985,7 +988,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   ctx.globalAlpha=(ghost ? .96 : 1)*(1-.71*finish);
   if(!ghost)line(ps,col+'25',10);
   line(ps,col,ghost?3:4,null,ghost?[12,9]:[]);
-  balls.push([view(pos(p,a,ghost)),col,ghost])
+  if(depth(pos(p,a,ghost))>=.8)balls.push([view(pos(p,a,ghost)),col,ghost])
  }
  ctx.globalAlpha=1;
  if(!tunneling&&phase<.98)for(const [index,p] of list.entries()){
@@ -1058,11 +1061,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  let fade=ctx.createLinearGradient(0,0,0,98);
  fade.addColorStop(0,'#071421ee');fade.addColorStop(1,'#07142100');rect(0,0,1600,98,fade);
  label(presets[mode]?.[2]||'FREE CAMERA',42,43,24,teal,700);
- if(mode==='side'&&(tunneling||list.length===1)){
-  const rises=(list.length>4?compared:list).map(p=>(tunneling?(items.indexOf(p)+1)+' · ':'')+num(p.flight.rise)+'″ / '+p.flight.launch.vertical.toFixed(1)+'°').join('     ');
-  label('Rise / launch angle     '+rises,1558,43,25,white,650,'right')
- }
- else if(finish>.5&&breaks){path([[1236,43],[1310,43]],teal,4.5,null,[.1,11]);label('Pitch break',1333,43,25,white)}
+ if(finish>.5&&breaks){path([[1236,43],[1310,43]],teal,4.5,null,[.1,11]);label('Pitch break',1333,43,25,white)}
  else if(showNoSpin){path([[1142,43],[1214,43]],'#d9e5ef',3,null,[12,9]);label('Gravity guide',1236,43,25,white)}
  ctx.restore();
  return {mirror,ref,view,scale,dx,dy};
@@ -1273,11 +1272,11 @@ function buildFlights(){
  for(const el of [canvas,$('camTools'),$('readout'),$('play').parentElement])el.hidden=!!missing.length;
  $('comparison').hidden=!tunneling||items.length<2||!!missing.length;
  $('distance').textContent=(mound===60.5?'60 ft 6 in':mound+' ft')+' mound';
- renderAngles();
+ // Flight diagnostics remain internal.
  const calibration=paths.filter(f=>f.source!=='Modeled');
  const source=calibration.length?' Drag estimated using '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
- $('modelNote').textContent='Launch is the vertical angle out of the hand. First 10 ft shows the height change over 10 feet of forward travel. VAA is the vertical angle at the front of the plate. Positive angles point up. The model includes gravity, drag and measured movement. Shoulder tilt is estimated.'+source+
+ $('modelNote').textContent='The model includes gravity, drag and measured movement. Shoulder tilt is estimated.'+source+
   (tunneling?items.length===1?' Drag the marker to set the plate crossing.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' The no-spin guide follows the release direction with gravity over the same flight time. HB and IVB show the final offset from that aim point. Use Side for a level view.');
  const chips=paths.map((f,j)=>{
@@ -1366,7 +1365,7 @@ function changeTiming(){
 $('speed').onchange=$('gap').onchange=changeTiming;
 $('dots').onchange=paint;
 $('noSpin').onchange=paint;
-let baseMode=mode,panning=false;
+let baseMode=mode,panning=true;
 const pointers=new Map();
 function activeView(){
  root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)));
@@ -1385,7 +1384,7 @@ function choosePan(v){
  $('camHint').textContent=(v?'Drag to pan':'Drag to rotate')+' · Scroll or pinch to zoom';
  canvas.style.cursor=v?'move':'grab'
 }
-$('orbit').onclick=()=>choosePan(false);$('pan').onclick=()=>choosePan(true);
+$('orbit').onclick=()=>choosePan(false);$('pan').onclick=()=>choosePan(true);choosePan(true);
 function detach(){
  if(mode==='auto'){
   const a=projection,b=draw(viewing(),phase,'free',$('dots').checked,$('noSpin').checked),k=a.scale/b.scale;
