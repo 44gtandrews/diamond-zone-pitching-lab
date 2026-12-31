@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {eligible,starter,mirror,cleanArsenal,newPitch,setMode}=require('../pitch-sandbox.js');
-const {flightData,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,
+const {flightData,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,
  spinVector,rotation,seam}=require('../arsenal.js');
 for(const role of ['admin','pitching_coach','coach','player_parent','pending',null,undefined]){
  assert.equal(eligible(true,role),role==='admin'||role==='pitching_coach');
@@ -68,9 +68,8 @@ for(const [axis,h,v,tilt] of [[0,0,1,'12:00'],[90,1,0,'3:00'],[180,0,-1,'6:00'],
  [270,-1,0,'9:00'],[360,0,1,'12:00']]){
  const b=estimate({axis});
  near(b.hb,h*up.ivb);near(b.ivb,v*up.ivb);
- assert.equal(clockLabel(axis),tilt);assert.equal(clockAxis(tilt),axis%360);
+ assert.equal(clockLabel(axis),tilt);
 }
-assert.equal(clockAxis('12:60'),null);
 assert.equal(clockLabel(27.5),'12:55');
 assert.deepEqual(estimate({spin:0}),{hb:0,ivb:0});
 assert.deepEqual(estimate({spinEff:0}),{hb:0,ivb:0});
@@ -107,13 +106,25 @@ setMode(fast,'movement');
 assert.deepEqual([sandboxData(mix).pitches[0].h,sandboxData(mix).pitches[0].i],[9,17]);
 fast.spin=fast.spinEff=fast.axis=0;setMode(fast,'spin');
 assert.deepEqual([fast.spin,fast.spinEff,fast.axis],[0,0,0]);
-const clockRows=['11:55','12:05'].map(tilt=>({key:fast.key,tilt,SpinRate:2100,spinEff:87}));
-const recorded=flightData([{...fast,spin:null,spinEff:null,axis:null}],[fast],'R',clockRows).pitches[0];
-assert.equal(clockLabel(recorded.axis),'12:00');
-assert.equal(recorded.spin,2100);assert.equal(recorded.spinEff,87);
+// Even fully populated player observations must use the original marker.
+const level={horizontal:0,vertical:0};
+const measuredRow={...fast,tilt:'12:35',spin:2400,spinEff:91,axis:17.5,axis2d:17.5};
+for(const raw of [null,[measuredRow]]){
+ const player={dataType:raw?'raw':'aggregate',_periodView:{sessions:[{pitchData:[measuredRow]}]}};
+ const p=flightData([measuredRow],[fast],'R',raw,player).pitches[0];
+ assert.deepEqual([p.h,p.i],[9,17]);
+ for(const field of ['tilt','spin','axis','spinEff'])assert.ok(!(field in p));
+ assert.equal(spinVector(p,level),null);
+}
+const synthetic=sandboxData({...mix,pitches:[{...measuredRow,mode:'movement'}]}).pitches[0];
+assert.deepEqual([synthetic.spin,synthetic.spinEff,synthetic.axis],[2400,91,17.5]);
+assert.ok(spinVector(synthetic,level));
+assert.equal(spinVector({...synthetic,axis:null},level),null);
+assert.equal(spinVector({...synthetic,spinEff:null},level),null);
+console.log('Spin inputs and rotating seams stay in Pitch Sandbox. Player Arsenal uses plain markers.');
+
 // Seam vertices stay on a sphere. One turn at 2400 RPM takes 25 ms,
 // including for a gyro pitch with zero Magnus movement.
-const level={horizontal:0,vertical:0};
 for(const pt of seam)near(Math.hypot(...pt),1);
 for(const spinEff of [0,50,100]){
  const axis=spinVector({spinEff,axis:30},level);

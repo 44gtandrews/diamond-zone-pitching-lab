@@ -10,21 +10,13 @@ function eligible(authorized,role,linkedId,player,id){
 
 // Only known portal types and finite measurements reach the SVG and canvas.
 // Values of zero are meaningful for both movement axes. Ignore blank cells.
-// Clockwise from 12 o'clock, seen by the pitcher. Imported clock tilt is
-// unambiguous across report types whose numeric axis conventions differ.
-function clockAxis(tilt){
- const m=/^(\d{1,2}):(\d{2})$/.exec(tilt);
- return m&&+m[1]<=12&&+m[2]<60?(+m[1]%12)*30+(+m[2])/2:null;
-}
+// Pitch Sandbox uses clockwise degrees from 12 in the pitcher’s view.
 function clockLabel(axis){
  const minutes=Math.round(axis*2)%720;
  return (Math.floor(minutes/60)||12)+':'+String(minutes%60).padStart(2,'0');
 }
 function observations(row){
- const spin=row.spin??row.SpinRate,eff=row.spinEff??row.SpinEfficiency;
  return {zoneTime:row.zoneTime??row.ZoneTime,zoneSpeed:row.zoneSpeed??row.ZoneSpeed,
-  spin:inRange(spin,0,6000)?spin:null,spinEff:inRange(eff,0,100)?eff:null,
-  axis:inRange(row.axis,0,360)?row.axis:clockAxis(row.tilt??row.Tilt),
   vra:row.vra??row.VertRelAngle,hra:row.hra??row.HorzRelAngle,
   vaa:row.vaa??row.VertApprAngle,haa:row.haa??row.HorzApprAngle,
   plateHeight:row.plateHeight??row.PlateLocHeight,plateSide:row.plateSide??row.PlateLocSide,
@@ -69,17 +61,6 @@ function flightData(rows,types,handedness,rawPitches,player){
  // profile mean, but an incomplete release may never produce a numeric gap.
  for(const pitch of pitches){
   const group=data.filter(p=>p.key===pitch.id);
-  // Keep the reported RPM of a pitch type. Average raw tilts on a circle
-  // so throws at 11:55 and 12:05 center on backspin.
-  const summary=observations(rows.find(p=>p.key===pitch.id));
-  pitch.spin=summary.spin??mean('spin',0,6000,group);
-  pitch.spinEff=summary.spinEff??mean('spinEff',0,100,group);
-  let x=0,y=0;
-  for(const row of group)if(row.axis!=null){
-   x+=Math.sin(row.axis*radians)*(row.n||1);
-   y+=Math.cos(row.axis*radians)*(row.n||1);
-  }
-  pitch.axis=summary.axis??(Math.hypot(x,y)>1e-8?(360+Math.atan2(x,y)/radians)%360:null);
   const sx=mean('relSide',-5,5,group),sy=mean('relHeight',1,9,group),ex=mean('ext',1,12,group);
   const missing=[];
   if(sx===null)missing.push('side');
@@ -140,7 +121,12 @@ function sandboxData(draft){
  const rows=draft.pitches.map(p=>p.mode==='spin'?{...p,...spinBreak(p,draft.mound)}:p);
  const data=flightData(rows,rows,draft.hand);
  data.mound=draft.mound;
- for(const p of data.pitches)p.release.mound=draft.mound;
+ for(const p of data.pitches){
+  // Only a sandbox may use an explicitly configured numeric axis.
+  const row=rows.find(r=>r.key===p.id);
+  p.spin=row.spin??null;p.axis=row.axis??null;p.spinEff=row.spinEff??null;
+  p.release.mound=draft.mound;
+ }
  return data;
 }
 
@@ -394,13 +380,14 @@ const seam=Array.from({length:216},(_,i)=>{
 const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
 const unit=v=>{const size=Math.hypot(...v);return v.map(x=>x/size)};
 function spinVector(p,launch){
+ if(!inRange(p.axis,0,360)||!inRange(p.spinEff,0,100))return null;
  const h=launch.horizontal*radians,v=launch.vertical*radians;
  const forward=[Math.sin(h)*Math.cos(v),Math.sin(v),Math.cos(h)*Math.cos(v)];
  const right=unit(cross([0,1,0],forward)),up=cross(forward,right);
- const tilt=p.axis==null?Math.atan2(p.h,p.i):p.axis*radians;
+ const tilt=p.axis*radians;
  // Efficiency determines the magnitude of the transverse component.
  // Gyro direction and seam phase are illustrative without grip tracking.
- const active=(p.spinEff??100)/100,gyro=Math.sqrt(1-active*active);
+ const active=p.spinEff/100,gyro=Math.sqrt(1-active*active);
  return forward.map((z,i)=>z*gyro+active*(Math.sin(tilt)*up[i]-Math.cos(tilt)*right[i]));
 }
 // Rotate the three local basis vectors by RPM times simulated seconds.
@@ -521,7 +508,7 @@ function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
  return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,rotation,spinVector,seam,pitcherPose};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -614,10 +601,10 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
 <div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="30">1/30 speed</option><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
 <canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to pan by default; select Rotate to orbit, and scroll or pinch to zoom. Home resets the view."></canvas>
 <div id="readout">
-<div id="spinView" hidden>
+${sandbox?`<div id="spinView" hidden>
 <canvas id="baseball" width="176" height="176" aria-label="Illustrative seam rotation from the pitcher’s view"></canvas>
 <div><strong id="spinName"></strong><span id="spinRate"></span><small id="spinTilt"></small></div>
-</div>
+</div>`:''}
 <div class="reading"><span id="distance"></span><span id="flightState"></span></div><div id="speeds" aria-label="Modeled pitch speed"></div></div>
 <p id="unavailable" hidden></p>
 <div id="camTools">
@@ -750,7 +737,7 @@ function baseball(c,x,y,r,p,color,elapsed,...view){
 }
 function sphere([x,y,s],color,ghost,p,elapsed,...view){
  const r=Math.max(['rhb','lhb'].includes(baseMode)?1.2:7,s*.121);
- if(!ghost&&p.spin!=null){
+ if(sandbox&&!ghost&&p.flight.spinVector){
   baseball(ctx,x,y,r,p,color,elapsed,...view);
   return;
  }
@@ -1464,7 +1451,8 @@ function buildFlights(){
     originalFlights.set(p,original);
    }
    const f=manual?retarget(data,point,tunneling,original.flight):original.flight;
-   p.flight=f?{...f,p,inputs:data,manual,spinVector:spinVector(p,f.launch),pose:pitcherPose(f.release,hand,bodyScale)}:null;
+   p.flight=f?{...f,p,inputs:data,manual,spinVector:sandbox&&p.spin!=null?spinVector(p,f.launch):null,
+    pose:pitcherPose(f.release,hand,bodyScale)}:null;
    if(tunneling&&!manual)p.target=f?{x:f.end[0]*12,y:(f.end[1]-Y)*12}:{...point};
    p.cacheKey=key;
   }
@@ -1484,7 +1472,7 @@ function buildFlights(){
  const source=calibration.length?' Drag estimated using '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
  $('modelNote').textContent='The model includes gravity, drag and '+(sandbox?'custom':'measured')+' movement. The pitcher’s pose is estimated from release.'+source+
-  (paths.some(f=>f.p.spin!=null)?' Seam orientation is illustrative. Missing tilt follows break and missing efficiency defaults to 100% for the animation.':'')+
+  (paths.some(f=>f.spinVector)?' Seam orientation is illustrative.':'')+
   (tunneling?items.length===1?' Drag the marker to set the plate crossing.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' The no-spin guide follows the release direction with gravity over the same flight time. HB and IVB show the final offset from that aim point. Use Side for a level view.');
  const chips=paths.map((f,j)=>{
@@ -1495,21 +1483,30 @@ function buildFlights(){
  });
  $('speeds').replaceChildren(...chips);
 }
-const closeup=$('baseball').getContext('2d');
+const closeup=sandbox?$('baseball').getContext('2d'):null;
 let focusedPitch=sandbox?.draft.pitches[0].key,shownBall=null,shownNeutral=false;
 function showRotation(frame){
  const preferred=tunneling?pair[slot]:frame.visible.find(f=>f.p.id===focusedPitch)?.p;
- const f=frame.visible.find(f=>f.p===preferred&&f.p.spin!=null)??frame.visible.find(f=>f.p.spin!=null);
- $('spinView').hidden=!f;
- if(!f)return;
+ const f=frame.visible.find(f=>f.p===preferred)??frame.visible[0];
+ // Follow the same throw as the pitcher, including when the active throw
+ // has no tilt but another visible pitch does. Clear the last throw's data.
+ if(!f?.spinVector){
+  if(shownBall){
+   closeup.clearRect(0,0,176,176);
+   for(const id of ['spinName','spinRate','spinTilt'])$(id).textContent='';
+   shownBall=null;
+  }
+  $('spinView').hidden=true;
+  return;
+ }
+ $('spinView').hidden=false;
  const p=f.p,color=flightColor(frame,p);
  if(f!==shownBall||shownNeutral!==frame.neutral){
   shownBall=f;shownNeutral=frame.neutral;
   $('spinName').textContent=frame.neutral?'Pitch '+(frame.slot+1):p.name;
   $('spinName').style.color=color;
-  $('spinRate').textContent=Math.round(p.spin)+' rpm'+(p.spinEff!=null?' · '+num(p.spinEff).replace(/\.0$/,'')+'% eff.':'');
-  const tilt=p.axis!=null?clockLabel(p.axis):(p.h||p.i)?'≈'+clockLabel(360+Math.atan2(p.h,p.i)/radians):'';
-  $('spinTilt').textContent=(tilt&&p.spin&&p.spinEff!==0?tilt+' tilt · ':'')+'Pitcher’s view';
+  $('spinRate').textContent=Math.round(p.spin)+' rpm · '+num(p.spinEff).replace(/\.0$/,'')+'% eff.';
+  $('spinTilt').textContent=(p.spin&&p.spinEff?clockLabel(p.axis)+' tilt · ':'')+'Pitcher’s view';
  }
  closeup.clearRect(0,0,176,176);
  baseball(closeup,88,88,83,p,color,min(f.seconds,frame.local*frame.seconds));
@@ -1538,7 +1535,7 @@ function paint(){
  $('time').value=Math.round(phase*1000);
  const frame=frameAt(phase);
  showSpeeds(frame);
- showRotation(frame);
+ if(sandbox)showRotation(frame);
  if(tunneling){
   const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+(frame.neutral?'':' · '+pair[frame.slot].name)+
    (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
