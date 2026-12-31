@@ -1052,11 +1052,11 @@ function buildFlights(){
 }
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
- const state=frame.local>=1?'At plate':frame.local===0?'Release':'In flight';
+ const state=frame.local>=1?'':frame.local===0?'Release':'In flight';
  if($('flightState').textContent!==state)$('flightState').textContent=state;
  for(const [j,f] of paths.entries()){
   const el=$('speeds').children[j];
-  el.hidden=tunneling&&sequence&&j!==frame.slot;
+  el.hidden=frame.local>=1||elapsed>=f.seconds||(tunneling&&sequence&&j!==frame.slot);
   if(el.hidden)continue;
   const t=sat(elapsed/f.seconds);
   const mph=num(f.speedAt(t))+' mph';
