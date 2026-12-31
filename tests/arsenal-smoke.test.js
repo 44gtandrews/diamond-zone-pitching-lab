@@ -181,3 +181,56 @@ for(const speed of [1,3,6,10])for(const gap of [1.5,2.5,4,6]){
  near(all.total,Math.max(...many.map(p=>p.seconds)));
 }
 console.log('Ten-pitch timelines, real-time gaps, separate arrival clocks and simultaneous overlays passed.');
+
+// Two low slots generated independently in time with DOP853, then inverted
+// by the portal's distance-domain RK4. No player records or services used.
+const {naturalFlight,suggestedTarget}=require('../arsenal.js');
+const closeTo=(x,y,e=1e-5)=>assert.ok(Math.abs(x-y)<e,x+' vs '+y);
+for(const [v,h,i,zoneTime,hra,x,y,mound,extension,vra,vaa,plateHeight,early,mid] of [
+ [57.17126599,-7.20560627,11.21423208,.5204798502,4.61368718,-2.79157895,3.85293935,50,6.61284126,2.79032574,-6.76547188,2.48174798,4.09214094,4.03580306],
+ [79.78462517,-.53361614,18.08946001,.4763682976,-4.21448596,3.96062683,4.29388163,60.5,5.97246352,-.06459011,-4.89377289,2.09073113,4.23675234,3.73010616]
+]){
+ const release={releaseX:x,releaseY:y,extension,mound,missing:[]};
+ const row={release,v,h,i,zoneTime,hra};
+ for(const [name,params] of [['vra',{vra}],['height',{plateHeight}],['vaa',{vaa}],['height',{plateHeight,vaa,zoneTime:null}]]){
+  const f=naturalFlight({...row,...params});
+  assert.equal(f.vertical,name);
+  closeTo(f.launch.vertical,vra);
+  closeTo(f.approach.vertical,vaa);
+  closeTo(f.at(.15)[1],early);
+  closeTo(f.at(.5)[1],mid);
+  closeTo(f.end[1],plateHeight);
+  closeTo(f.seconds,zoneTime);
+  closeTo(f.launch.horizontal,hra);
+  closeTo(f.at(1,true)[1]+i/12,plateHeight);
+  const slope=releaseDistance(extension,mound)*Math.tan(vra*Math.PI/180)/Math.cos(hra*Math.PI/180);
+  closeTo(y+slope-32.174*zoneTime*zoneTime/2+i/12,plateHeight);
+ }
+ const total=i-6*32.174*zoneTime**2;
+ const byBreak=naturalFlight({...row,zoneTime:null,plateHeight,vb:total});
+ assert.equal(byBreak.source,'VertBreak');
+ closeTo(byBreak.launch.vertical,vra);
+ const missing=naturalFlight({...row,plateHeight,vra,release:{...release,releaseY:5.8,missing:['height']}});
+ closeTo(missing.at(0)[1],y);assert.ok(missing.release.missing.includes('height'));
+ const target=trajectory({...row,vra,vaa,plateHeight},release,{x:-4,y:6},true);
+ closeTo(target.end[1],3.1);
+ assert.equal(target.vertical,'target');
+}
+const anchor={v:88,i:17,h:8,release:{releaseX:2.5,releaseY:5.9,extension:6,mound:60.5,missing:[]}};
+const direct=naturalFlight({...anchor,vra:0,vaa:-20,plateHeight:1.2});
+closeTo(direct.launch.vertical,0);assert.equal(direct.vertical,'vra');
+const offPlate={...anchor,vra:-4.5312};
+const unclipped=suggestedTarget(offPlate,{x:0,y:0});
+assert.ok(unclipped.y < -14);
+closeTo(naturalFlight(offPlate).launch.vertical,-4.5312);
+assert.equal(naturalFlight({...anchor,vra:null,vaa:null,plateHeight:null}).vertical,'aim');
+assert.equal(naturalFlight({...anchor,vaa:-5.4}).vertical,'vaa');
+assert.equal(naturalFlight({...anchor,vaa:-5.4,vra:NaN}).vertical,'vaa');
+assert.equal(naturalFlight({...anchor,plateHeight:2.6,vaa:-5.4}).vertical,'height');
+console.log('Low slots, recorded and inferred angles, off-zone launches, gravity guide and manual plate control passed.');
+const initial=naturalFlight({...anchor,vra:-2.3,zoneTime:.434});
+const moved=require('../arsenal.js').retarget(initial.p,{x:12,y:10},true,initial);
+closeTo(moved.drag,initial.drag);
+closeTo(moved.end[1],2.6+10/12);
+assert.ok(Math.abs(initial.seconds-moved.seconds)>.00005);
+assert.ok(Math.abs(initial.launch.vertical-moved.launch.vertical)>.5);

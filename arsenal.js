@@ -10,6 +10,13 @@ function eligible(authorized,role,linkedId,player,id){
 
 // Only known portal types and finite measurements reach the SVG and canvas.
 // Values of zero are meaningful for both movement axes. Ignore blank cells.
+function observations(row){
+ return {zoneTime:row.zoneTime??row.ZoneTime,zoneSpeed:row.zoneSpeed??row.ZoneSpeed,
+  vra:row.vra??row.VertRelAngle,hra:row.hra??row.HorzRelAngle,
+  vaa:row.vaa??row.VertApprAngle,haa:row.haa??row.HorzApprAngle,
+  plateHeight:row.plateHeight??row.PlateLocHeight,plateSide:row.plateSide??row.PlateLocSide,
+  vb:row.vb??row.VertBreak};
+}
 function flightData(rows,types,handedness,rawPitches,player){
  const mound=moundDistance(player);
  const pitches=[],seen=new Set(),omitted=[];
@@ -25,7 +32,7 @@ function flightData(rows,types,handedness,rawPitches,player){
  }
  // A shared weighted release isolates the effects of speed and break.
  const keys=new Set(pitches.map(p=>p.id));
- const data=(rawPitches||rows).filter(p=>keys.has(p.key));
+ const data=(rawPitches||rows).filter(p=>keys.has(p.key)).map(p=>({...p,...observations(p)}));
  const estimates=[];
  function mean(field,min,max,group=data){
   let sum=0,n=0;
@@ -57,6 +64,16 @@ function flightData(rows,types,handedness,rawPitches,player){
   pitch.zoneTime=mean('zoneTime',.15,1.6,group);
   pitch.zoneSpeed=mean('zoneSpeed',12,120,group);
   for(const f of ['vra','hra','vaa','haa'])pitch[f]=mean(f,-25,25,group);
+  const total=group.reduce((sum,row)=>sum+(row.n||1),0);
+  // Different report formats can cover different subsets of the window.
+  pitch.coverage={};
+  for(const field of ['vra','vaa','plateHeight']){
+   const count=group.reduce((sum,row)=>sum+(Number.isFinite(row[field])?(row.validCounts?.[field]??(row.n||1)):0),0);
+   if(count>0&&count<total)pitch.coverage[field]=count+'/'+total;
+  }
+  pitch.vb=mean('vb',-200,60,group);
+  pitch.plateHeight=mean('plateHeight',-2,12,group);
+  pitch.plateSide=mean('plateSide',-8,8,group);
   pitch.release={mound,releaseX:sx??hand*Math.abs(side??1.8),releaseY:sy??height??5.8,
    extension:ex??extension??6,missing};
  }
@@ -102,27 +119,54 @@ function integrate(x,y,length,v,sx,sy,k,h,b,record=false){
   rate(tmp,k3);step(k3,ds);rate(tmp,k4);
   for(let j=0;j<6;j++)a[j]+=ds*(k1[j]+2*k2[j]+2*k3[j]+k4[j])/6;
  }
- return {x:a[0],y:a[1],speed:Math.hypot(a[2],a[3],a[4])/FPS,seconds:a[5],rows};
+ return {x:a[0],y:a[1],vx:a[2],vy:a[3],vz:a[4],speed:Math.hypot(a[2],a[3],a[4])/FPS,seconds:a[5],rows};
 }
 
-// Solve the two horizontal/vertical constraints together. Reject unreachable
-// combinations (e.g. an impossibly low speed) instead of inventing a path.
-function solve(shoot,u,v,tx,ty){
- for(let i=0;i<9;i++){
-  const a=shoot(u,v);
-  if(!a)return null;
-  const x=tx-a.x,y=ty-a.y;
-  if(Math.max(Math.abs(x),Math.abs(y))<1e-11)return {u,v};
-  const d=1e-7,c=shoot(u+d,v),e=shoot(u,v+d);
-  if(!c||!e)return null;
-  const xu=(c.x-a.x)/d,yu=(c.y-a.y)/d,xv=(e.x-a.x)/d,yv=(e.y-a.y)/d;
-  const det=xu*yv-xv*yu;
-  if(!(Math.abs(det)>1e-8))return null;
-  u+=(x*yv-y*xv)/det;v+=(y*xu-x*yu)/det;
+// Coordinates are feet, with +z toward the catcher, +x to the pitcher's
+// right, and +y up. The two slopes are dx/dz and dy/dz. Vertical angles
+// use the entire horizontal velocity, including the lateral component.
+// All constraints are evaluated on one trajectory, including both angles.
+const radians=Math.PI/180;
+const inRange=(x,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi;
+const elevation=(u,w)=>Math.atan2(w,Math.hypot(1,u))/radians;
+function anglesOf(vx,vy,vz){
+ return {vertical:elevation(vx/vz,vy/vz),horizontal:Math.atan2(vx,vz)/radians};
+}
+
+// Newton steps for two launch slopes, two lift terms and (when the data
+// support it) drag. Rows are scaled to feet. Reject singular or unphysical
+// fits rather than using a partially converged flight.
+function matchFlight(residual,initial){
+ const n=initial.length,a=initial.slice();
+ for(let it=0;it<9;it++){
+  const err=residual(a);
+  if(!err||!err.every(Number.isFinite))return null;
+  if(Math.max(...err.map(Math.abs))<1e-9)return a;
+  const m=err.map(v=>[...Array(n),-v]);
+  for(let j=0;j<n;j++){
+   const step=1e-6*Math.max(1,Math.abs(a[j])),x=a[j];
+   a[j]+=step;
+   const next=residual(a);
+   if(!next)return null;
+   a[j]=x;
+   for(let i=0;i<n;i++)m[i][j]=(next[i]-err[i])/step;
+  }
+  for(let j=0;j<n;j++){
+   let pivot=j;
+   for(let i=j+1;i<n;i++)if(Math.abs(m[i][j])>Math.abs(m[pivot][j]))pivot=i;
+   [m[j],m[pivot]]=[m[pivot],m[j]];
+   const d=m[j][j];
+   if(!(Math.abs(d)>1e-10))return null;
+   for(let k=j;k<=n;k++)m[j][k]/=d;
+   for(let i=0;i<n;i++)if(i!==j){
+    const s=m[i][j];
+    for(let k=j;k<=n;k++)m[i][k]-=s*m[j][k];
+   }
+  }
+  for(let j=0;j<n;j++)a[j]+=m[j][n];
  }
  return null;
 }
-
 // Interpolate position in true elapsed time, using the velocity at each end
 // of an integration step. The speed display uses the same curve's derivative.
 function sample(path,t,velocity=false){
@@ -147,71 +191,115 @@ function crossing(check){
  }
  return (lo+hi)/2;
 }
-function trajectory(p,release,point,place=false){
- const x=release.releaseX,y=release.releaseY,length=releaseDistance(release.extension,release.mound);
+// TrackMan's IVB is referenced to the initial tangent minus g*T²/2
+// over the actual flight time. That reference differs from independently
+// flying a zero-lift ball with drag. HB is relative to the horizontal tangent.
+// TrackMan Radar Glossary of V3 Terms, fields 34–51.
+function trajectory(p,release,point,place=false,observed=false,calibration=null){
+ const x=release.releaseX,y=release.releaseY,D=releaseDistance(release.extension,release.mound);
+ if(![x,y,D,p.v,p.h,p.i,point.x,point.y].every(Number.isFinite)||D<=0||!inRange(p.v,20,120))return null;
  const speed=p.v*FPS,dx=p.h/12,dy=p.i/12;
- const aim={x:point.x-(place?p.h:0),y:point.y-(place?p.i:0)};
- const ax=aim.x/12,ay=ZONE_Y+aim.y/12;
- // Solve launch direction for the no-spin aim, then fit the two effective
- // lift terms to HB and IVB with exactly the same release vector and drag.
- function fit(k){
-  const run=(u,v,h,b,record)=>integrate(x,y,length,speed,u,v,k,h,b,record);
-  const time=length/speed*(1+k*length/2);
-  const tilt=solve((u,v)=>run(u,v,0,0),(ax-x)/length,(ay-y+G*time*time/2)/length,ax,ay);
-  if(!tilt)return null;
-  const trace=(h,b,record)=>run(tilt.u,tilt.v,h,b,record);
-  const lift=solve(trace,2*dx/length**2,2*dy/length**2,ax+dx,ay+dy);
-  if(!lift)return null;
-  return {path:trace(lift.u,lift.v,true),ref:trace(0,0,true)};
- }
- const base=fit(DRAG);
- if(!base)return null;
- let {path,ref}=base,source='Modeled';
- // A measured time to the front edge constrains the speed history most
- // directly. Use plate velocity as a second check, or alone if time is absent.
- // Reject incompatible distances, units and outliers. Never retime the film.
- const hasTime=Number.isFinite(p.zoneTime)&&p.zoneTime>0;
- const hasSpeed=Number.isFinite(p.zoneSpeed)&&p.zoneSpeed>0&&p.zoneSpeed<p.v;
- for(const timing of [true,false]){
-  if(timing?!hasTime:!hasSpeed)continue;
-  let k=DRAG,candidate=base;
-  for(let i=0;i<7;i++){
-   const a=candidate.path;
-   const error=timing?2*(p.zoneTime/a.seconds-1):Math.log(a.speed/p.zoneSpeed);
-   if(Math.abs(error)<.00001){
-    if(timing&&hasSpeed&&Math.abs(a.speed-p.zoneSpeed)>2)break;
-    ({path,ref}=candidate);source=timing?'ZoneTime':'ZoneSpeed';break;
-   }
-   k+=error/length;
-   if(k<.00085||k>.0035)break;
-   candidate=fit(k);
-   if(!candidate)break;
+ const tx=point.x/12+(place?0:dx),ty=ZONE_Y+point.y/12+(place?0:dy);
+ const angle=f=>observed&&inRange(p[f],-25,25);
+ const height=observed&&inRange(p.plateHeight,-2,12),side=observed&&inRange(p.plateSide,-8,8);
+ const measuredHeight=!release.missing?.includes('height');
+ const measuredSide=!release.missing?.includes('side');
+ const vertical=angle('vra')?'vra':height&&(measuredHeight||!angle('vaa'))?'height':angle('vaa')?'vaa':place?'target':'aim';
+ const horizontal=angle('hra')?'hra':side&&(measuredSide||!angle('haa'))?'side':angle('haa')?'haa':'target';
+ const px=side?p.plateSide:tx,py=height?p.plateHeight:ty;
+ const hasSpeed=inRange(p.zoneSpeed,12,p.v);
+ const hasTime=inRange(p.zoneTime,.15,1.6);
+ const inferredTime=inRange(p.vb,-200,60)?Math.sqrt(2*(dy-p.vb/12)/G):NaN;
+ const candidates=[];
+ const drag=calibration?.drag??DRAG;
+ if(hasTime)candidates.push(['ZoneTime',p.zoneTime]);
+ if(observed&&inRange(inferredTime,.15,1.6))candidates.push(['VertBreak',inferredTime]);
+ if(hasSpeed)candidates.push(['ZoneSpeed',p.zoneSpeed]);
+ // When time is missing, a measured plate height and an independently
+ // recorded angle can constrain drag. Do not use a guessed release height.
+ if(height&&measuredHeight&&vertical==='vra')candidates.push(['Plate height',p.plateHeight]);
+ if((vertical==='vra'||(vertical==='height'&&measuredHeight))&&angle('vaa'))candidates.push(['VAA',p.vaa]);
+ if(calibration)candidates.length=0;
+ candidates.push(['Modeled',null]);
+ const run=(a,record=false)=>integrate(x,y,D,speed,a[0]/D,a[1]/D,(a[4]??(drag*D))/D,2*a[2]/D**2,2*a[3]/D**2,record);
+ let path,source,solution;
+ for(const [kind,value] of candidates){
+  const timed=kind==='ZoneTime'||kind==='VertBreak';
+  const t=timed?value:D/speed*(1+drag*D/2);
+  if(timed&&(t<D/speed||t>D/speed*1.25))continue;
+  const drop=G*t*t/2;
+  let u=px-x-dx,w=py-y+drop-dy;
+  if(horizontal==='hra')u=D*Math.tan(p.hra*radians);
+  if(horizontal==='haa')u=D*Math.tan(p.haa*radians)-2*dx;
+  if(vertical==='vra')w=Math.hypot(D,u)*Math.tan(p.vra*radians);
+  if(vertical==='vaa')w=D*Math.tan(p.vaa*radians)+2*(drop-dy);
+  const start=[u,w,dx,dy];
+  if(kind!=='Modeled')start.push(DRAG*D);
+  function residual(a){
+   if(Math.abs(a[0])>D||Math.abs(a[1])>D||Math.abs(a[4]??0)>.5)return null;
+   const f=run(a);
+   if(!f)return null;
+   const endU=f.vx/f.vz,endW=f.vy/f.vz;
+   const sx=a[0],sy=a[1];
+   const err=[
+    f.x-x-sx-dx,
+    f.y-y-sy+G*f.seconds**2/2-dy,
+    horizontal==='hra'?sx-D*Math.tan(p.hra*radians):
+     horizontal==='haa'?D*(endU-Math.tan(p.haa*radians)):f.x-px,
+    vertical==='vra'?sy-Math.hypot(D,sx)*Math.tan(p.vra*radians):
+     vertical==='vaa'?D*(endW-Math.hypot(1,endU)*Math.tan(p.vaa*radians)):f.y-py
+   ];
+   if(timed)err.push((f.seconds/value-1)*D);
+   if(kind==='ZoneSpeed')err.push((f.speed-value)*FPS*t);
+   if(kind==='Plate height')err.push(f.y-value);
+   if(kind==='VAA')err.push(D*(endW-Math.hypot(1,endU)*Math.tan(value*radians)));
+   return err;
   }
-  if(source!=='Modeled')break;
+  const a=matchFlight(residual,start);
+  if(!a||(a.length===5&&!inRange(a[4]/D,.00085,.0035)))continue;
+  const f=run(a,true);
+  if(!f||f.seconds>2||!(f.seconds>0))continue;
+  if(timed&&hasSpeed&&Math.abs(f.speed-p.zoneSpeed)>2)continue;
+  path=f;solution=a;source=kind;break;
  }
- const at=(t,reference=false)=>sample(reference?ref:path,t);
+ if(!path)return null;
+ const sx=solution[0]/D,sy=solution[1]/D;
+ // If only the relative flight is known, translate it to a supplied
+ // crossing without changing velocity, acceleration or any measured origin.
+ const inferredX=side&&!measuredSide&&horizontal!=='side'?p.plateSide-path.x:0;
+ const inferredY=height&&!measuredHeight&&vertical!=='height'?p.plateHeight-path.y:0;
+ const offsetX=inRange(x+inferredX,-5,5)?inferredX:0;
+ const offsetY=inRange(y+inferredY,1,9)?inferredY:0;
+ if(offsetX||offsetY)release={...release,releaseX:x+offsetX,releaseY:y+offsetY};
+ const aim={x:12*(path.x+offsetX-dx),y:12*(path.y+offsetY-ZONE_Y-dy)};
+ // The dashed guide shows the movement convention at the same elapsed
+ // time and depth as the flying ball. It is not a second measured pitch.
+ function at(t,reference=false){
+  const a=sample(path,t);
+  if(!reference)return [a[0]+offsetX,a[1]+offsetY,a[2]];
+  const d=a[2]+D,seconds=Math.min(1,Math.max(0,t))*path.seconds;
+  return [x+offsetX+sx*d,y+offsetY+sy*d-G*seconds**2/2,a[2]];
+ }
  const speedAt=t=>Math.hypot(...sample(path,t,true))/FPS;
  const tunnelTime=crossing(t=>at(t)[2]>=-TUNNEL_FT);
  const apex=crossing(t=>sample(path,t,true)[1]<=0);
- const rise=12*Math.max(0,at(apex)[1]-y,path.y-y);
- const angles=t=>{const [vx,vy,vz]=sample(path,t,true);return {vertical:Math.atan2(vy,Math.hypot(vx,vz))*180/Math.PI,horizontal:Math.atan2(vx,vz)*180/Math.PI}};
- return {p,seconds:path.seconds,referenceSeconds:ref.seconds,source,speedAt,aim,at,rise,launch:angles(0),approach:angles(1),
+ const rise=12*Math.max(0,at(apex)[1]-release.releaseY,path.y-y);
+ const launch=anglesOf(...sample(path,0,true)),approach=anglesOf(path.vx,path.vy,path.vz);
+ return {p,seconds:path.seconds,referenceSeconds:path.seconds,source:calibration?.source??source,drag:solution[4]===undefined?drag:solution[4]/D,
+  vertical,horizontal,speedAt,aim,at,rise,launch,approach,
   tunnelTime,tunnel:at(tunnelTime),end:at(1),release};
 }
-// Measured release angles take precedence over approach angles for suggesting
-// a natural target. An explicitly dragged target always wins; the solver
-// then recomputes the launch vector rather than bending the measured path.
+function naturalFlight(p,fallback={x:0,y:0},place=false){
+ return trajectory(p,p.release,fallback,place,true);
+}
+// A moved target is a new throw. Reuse the original drag and release,
+// while allowing flight time to vary with launch direction.
+function retarget(p,point,place,original){
+ return trajectory(p,original?.release??p.release,point,place,false,original);
+}
 function suggestedTarget(p,fallback){
- const vertical=Number.isFinite(p.vra)?'vra':Number.isFinite(p.vaa)?'vaa':null;
- const horizontal=Number.isFinite(p.hra)?'hra':Number.isFinite(p.haa)?'haa':null;
- if(!vertical&&!horizontal)return fallback;
- const point={...fallback},length=releaseDistance(p.release.extension,p.release.mound);
- for(let i=0;i<5;i++){
-  const f=trajectory(p,p.release,point,true);if(!f)return fallback;
-  if(vertical)point.y+=12*length*(Math.tan(p[vertical]*Math.PI/180)-Math.tan((vertical==='vra'?f.launch:f.approach).vertical*Math.PI/180));
-  if(horizontal)point.x+=12*length*(Math.tan(p[horizontal]*Math.PI/180)-Math.tan((horizontal==='hra'?f.launch:f.approach).horizontal*Math.PI/180));
- }
- return {x:Math.max(-16,Math.min(16,point.x)),y:Math.max(-14,Math.min(14,point.y))};
+ const f=naturalFlight(p,fallback,true);
+ return f?{x:12*f.end[0],y:12*(f.end[1]-ZONE_Y)}:fallback;
 }
 function comparison(a,b){
  const apart=(v,w)=>12*Math.hypot(...v.map((n,j)=>n-w[j]));
@@ -243,7 +331,7 @@ function playback(paths,sequence,progress,speed=1,gap=2.5){
  return {total,seconds,local,slot,starts,pause,waiting,remaining,visible:sequential?[paths[slot]]:paths};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,moundDistance,releaseDistance,suggestedTarget};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -299,7 +387,7 @@ window.DZ_ARSENAL=Object.freeze({ready,open,close,reset,canView});
 function mount(player,active){
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=release4">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
@@ -324,7 +412,7 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 </div>
 <nav aria-label="Playback settings">
 <div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="false">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="true">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
-<div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin ball</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
+<div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin guide</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
 <div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
 <canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to rotate, shift and drag to pan, and scroll or pinch to zoom. Home resets the view."></canvas>
@@ -335,6 +423,10 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <span class="camhint" id="camHint">Drag to rotate · Scroll or pinch to zoom</span>
 <label id="magnification"><span>Zoom</span><input id="mag" type="range" min="-105" max="161" step="1" value="0" aria-label="Camera zoom"><output id="magText">1.0×</output></label>
 <button type="button" id="reset" title="Restore the last preset">Reset view</button>
+</div>
+<div id="angles">
+<table aria-label="Vertical flight by pitch"><thead><tr><th>Pitch</th><th title="Vertical release angle">Launch</th><th title="Change in height over the first 10 feet">First 10 ft</th><th title="Maximum height gained above release">Max rise</th><th title="Vertical approach angle at the plate">VAA</th></tr></thead><tbody id="angleRows"></tbody></table>
+<p class="soft" id="flightCheck" hidden></p>
 </div>
 </div>
 <section class="panel comparisons" id="comparison" hidden>
@@ -361,10 +453,25 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <div id="reorder" hidden><button type="button" id="earlier" aria-label="Move selected pitch earlier" title="Move earlier">↑</button><button type="button" id="later" aria-label="Move selected pitch later" title="Move later">↓</button></div>
 </div>
 </div>
-<label class="soft">Mound distance <select id="moundChoice"><option value="50">50 ft</option><option value="60.5">60 ft 6 in</option></select></label>
-<label id="throwLabel" class="soft" hidden>Solo pitch <select style="max-width:100%" id="throwChoice"></select></label>
-<button type="button" id="fitAngle" hidden>Match recorded VAA</button>
-<p class="soft" id="flightCheck" hidden></p>
+<div id="measureControls">
+<label>Mound distance <select id="moundChoice"><option value="46">46 ft</option><option value="50">50 ft</option><option value="54">54 ft</option><option value="60.5">60 ft 6 in</option><option value="custom">Custom</option></select></label>
+<label id="customLabel" hidden>Rubber to tip (ft)<input type="number" min="40" max="65" step="any" id="customMound" required></label>
+<label id="throwLabel" hidden><span id="throwTitle">Solo pitch</span><select id="throwChoice"></select></label>
+<button type="button" id="fitAngle">Reset to pitch data</button>
+<details id="inputs">
+<summary>Adjust flight inputs</summary>
+<form id="inputForm">
+<p>Optional for this view. Use decimal feet. A release angle takes priority over plate height and VAA.</p>
+<label>Release angle (°)<input id="in-vra" type="number" step="any" min="-25" max="25"></label>
+<label>Plate height (ft)<input id="in-plateHeight" type="number" step="any" min="-2" max="12"></label>
+<label>Plate VAA (°)<input id="in-vaa" type="number" step="any" min="-25" max="25"></label>
+<label>Release height (ft)<input id="in-releaseY" type="number" step="any" min="1" max="9"></label>
+<label>Extension (ft)<input id="in-extension" type="number" step="any" min="1" max="12"></label>
+<label>Flight time (s)<input id="in-zoneTime" type="number" step="any" min=".15" max="1.6"></label>
+<div><button type="submit">Apply</button><button type="button" id="clearInputs">Clear inputs</button></div>
+</form>
+</details>
+</div>
 <p class="soft" id="targetHelp">Drag the target or use the sliders.</p>
 <svg id="pad" viewBox="-143 -132 286 264" role="img" aria-label="Aim point from the catcher's perspective. Use the horizontal and vertical sliders for keyboard control.">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#95c2d2" stroke-opacity=".13"/></pattern></defs>
@@ -373,12 +480,12 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <path d="M-68 -96H68V96H-68Z" stroke="#a5c8d5" stroke-width="1.6" fill="#5fbbcf" fill-opacity=".08"/><path d="M-22.667 -96V96M22.667 -96V96M-68 -32H68M-68 32H68" fill="none" stroke="#7797a8" stroke-width="1.2"/>
 <path d="M-34 107H34V114L0 123L-34 114Z" fill="#abc1ce" opacity=".7"/>
 <path id="cross" stroke="#4ee6d6" stroke-width="1.2" stroke-dasharray="3 5" opacity=".72" />
-<g id="target" class="marker"><circle r="12" fill="#0c303f" stroke="#4ee6d6" stroke-width="2.5"/><circle r="5" fill="#fff"/></g>
+<g id="aims"></g><g id="target" class="marker"><circle r="12" fill="#0c303f" stroke="#4ee6d6" stroke-width="2.5"/><circle r="5" fill="#fff"/></g>
 <g id="locations" visibility="hidden">
 </g></svg>
 <label class="aimlabels" for="h">Horizontal<output id="hx">Center</output></label><input type="range" min="-16" max="16" step=".5" value="0" id="h">
 <label class="aimlabels" for="v">Vertical<output id="vy">Center</output></label><input type="range" min="-14" max="14" step=".5" value="0" id="v">
-<div class="rule"><div class="caption">Reading the flight</div><div class="hint" id="grayHint"><span></span>No spin at the fastest selected speed</div><div class="hint" id="breakHint"><span class="dotted"></span>Dotted lines &nbsp;·&nbsp; break from no-spin path</div></div>
+<div class="rule"><div class="caption">Reading the flight</div><div class="hint" id="grayHint"><span></span>Gravity guide for the fastest pitch</div><div class="hint" id="breakHint"><span class="dotted"></span>Dotted lines &nbsp;·&nbsp; movement from the gravity guide</div></div>
 </aside>
 </div>
 <p id="omitted" class="notice"></p>
@@ -398,17 +505,21 @@ let tunneling=false,sequence=false,slot=0,pair=[],paths=[];
 let compareSlots=[0,1],speed=6,gap=2.5,previewing=false;
 let mound=moundDistance(player),rubber=mound-PLATE_FT;
 $('moundChoice').value=String(mound);
-$('moundChoice').onchange=()=>{
+$('moundChoice').onchange=$('customMound').onchange=()=>{
+ const custom=$('moundChoice').value==='custom';
+ $('customLabel').hidden=!custom;
+ if(custom&&!$('customMound').value)$('customMound').value=mound;
+ if(custom&&!$('customMound').reportValidity())return;
  stop();
- mound=Number($('moundChoice').value);
+ mound=Number(custom?$('customMound').value:$('moundChoice').value);
  rubber=mound-PLATE_FT;
  shared.mound=mound;
  L=releaseDistance(shared.extension,mound);
- for(const p of [...pitches,...pair,...throws])p.release.mound=mound;
+ for(const p of [...pitches,...pair])p.release.mound=mound;
  phase=1.2;
  buildFlights();
  if(tunneling)metrics();
- paint();
+ displayTarget();paint();
 };
 const frameAt=progress=>playback(paths,tunneling&&sequence,progress,speed,gap);
 const num=n=>n.toFixed(1);
@@ -759,7 +870,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  const broad=min(base,500/(wide[1]-high));
  // Finish Auto zoom at the plate. Only the camera changes during this move.
  const atPlate=mode==='auto'?ease((phase-.57)/.46):0;
- const endPoints=[[0,Y,0],[-.71,Y-1,0],[.71,Y+1,0],...(tunneling?[]:[[aim.x/12,Y+aim.y/12,0]]),
+ const endPoints=[[0,Y,0],[-.71,Y-1,0],[.71,Y+1,0],...(tunneling?[]:items.map(p=>pos(p,1,true))),
   ...items.map(p=>pos(p,1)),...(showNoSpin?[pos(fastest,1,true)]:[])].map(raw);
  const xs=endPoints.map(p=>p[0]),ys=endPoints.map(p=>p[1]);
  const nearScale=min(base*2.25,1000/(max(...xs)-min(...xs)),508/(max(...ys)-min(...ys)));
@@ -828,7 +939,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  }
  const w=17/24;
  const plate=(x,y)=>view([x/12,Y+y/12,0]),ref=view(pos(fastest,1,true));
- const targetMark=plate(aim.x,aim.y);
+
  line([[-w,1.6,0],[w,1.6,0],[w,3.6,0],[-w,3.6,0],[-w,1.6,0]],'#d5e8fabf',2.4,'#94e2ef15');
  for(let k of [-1,1]){
   line([[k*w,0,0],[k*w,1.6,0]],'#b6ccdc70',1,null,[4,4]);
@@ -837,7 +948,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  }
  // A single pitcher represents a shared overlay. Solo and sequence
  // playback use the visible pitch's own release, including its extension.
- const release=list.length===1?list[0].release:tunneling?(pair[slot]||list[0]).release:shared;
+ const release=list.length===1?list[0].flight.release:tunneling?(pair[slot]||list[0]).flight.release:shared;
  const poseKey=[hand,mound,shared.releaseX,shared.releaseY,shared.extension,release.releaseX,release.releaseY,release.extension].join('/');
  if(pitcherModel?.key!==poseKey){
   pitcherModel={key:poseKey,...makePitcher(release)};
@@ -860,7 +971,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  ctx.drawImage(model.layer,dx+model.left*scale,dy+model.top*scale,model.width*scale,model.height*scale);
  ctx.restore();
  if(mode==='side'){
-  for(const p of tunneling?list:[list[0]]){
+  for(const p of list){
    const start=pos(p,0);
    line([start,[start[0],start[1],0]],tunneling?p.col+'88':'#93b5c580',1.6,null,[7,9]);
   }
@@ -877,14 +988,17 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   balls.push([view(pos(p,a,ghost)),col,ghost])
  }
  ctx.globalAlpha=1;
- if(!tunneling&&phase<.98&&targetMark[2]>52){
-  const ref=targetMark;
+ if(!tunneling&&phase<.98)for(const [index,p] of list.entries()){
+  if(index&&list.slice(0,index).some(other=>Math.hypot(other.flight.aim.x-p.flight.aim.x,other.flight.aim.y-p.flight.aim.y)<.05))continue;
+  const ref=plate(p.flight.aim.x,p.flight.aim.y);
+  if(ref[2]<=52)continue;
+  const color=manualAim||list.every(o=>Math.hypot(o.flight.aim.x-p.flight.aim.x,o.flight.aim.y-p.flight.aim.y)<.05)?white:p.col;
   const r=24;
   ctx.globalAlpha=(1-ease((phase-.8)/.18));
-  ctx.beginPath();ctx.arc(ref[0],ref[1],r,0,PI*2);ctx.strokeStyle=white;ctx.lineWidth=2;ctx.stroke();
+  ctx.beginPath();ctx.arc(ref[0],ref[1],r,0,PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
   for(let k of [-1,1]){
-   path([[ref[0]+k*10,ref[1]],[ref[0]+k*32,ref[1]]],white,2);
-   path([[ref[0],ref[1]+k*10],[ref[0],ref[1]+k*32]],white,2)
+   path([[ref[0]+k*10,ref[1]],[ref[0]+k*32,ref[1]]],color,2);
+   path([[ref[0],ref[1]+k*10],[ref[0],ref[1]+k*32]],color,2)
   }
  }
  ctx.globalAlpha=1;
@@ -930,7 +1044,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
     }
    }
   }
-  if(showNoSpin)endLabel(ref[0],ref[1],ref[0]<250?1:ref[0]>1350?-1:mirror,'No spin','NS',ice);
+  if(showNoSpin)endLabel(ref[0],ref[1],ref[0]<250?1:ref[0]>1350?-1:mirror,'Gravity guide','G',ice);
   for(const p of list){
    const [x,y]=view(p.flight.end);
    const prefix=tunneling?(items.indexOf(p)+1)+' · ':'';
@@ -949,67 +1063,203 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   label('Rise / launch angle     '+rises,1558,43,25,white,650,'right')
  }
  else if(finish>.5&&breaks){path([[1236,43],[1310,43]],teal,4.5,null,[.1,11]);label('Pitch break',1333,43,25,white)}
- else if(showNoSpin){path([[1142,43],[1214,43]],'#d9e5ef',3,null,[12,9]);label('No spin  ·  '+num(reference.v)+' mph',1236,43,25,white)}
+ else if(showNoSpin){path([[1142,43],[1214,43]],'#d9e5ef',3,null,[12,9]);label('Gravity guide',1236,43,25,white)}
  ctx.restore();
  return {mirror,ref,view,scale,dx,dy};
 }
 let current=pitches.slice(),mode=defaultView,phase=1.2,running=false,raf=0,last=0,hold=0,projection,orientation=-1;
-let throws=[],individual=null;
-const viewing=()=>tunneling?pair:individual?[individual]:current;
-function soloChoices(){
- individual=null;throws=[];
- const menu=$('throwChoice');
- menu.replaceChildren(new Option('Pitch type average',''));
- if(current.length===1&&!flat&&!tunneling){
-  const base=current[0];
-  const addRow=(row,date,index,key)=>{
-   if(key!==base.id)return;
-   const v=row.velo??row.speed,h=row.hb,i=row.ivb;
-   if(![v,h,i].every(Number.isFinite)||v<20||v>120||abs(h)>60||abs(i)>60)return;
-   const missing=[];
-   const read=(value,field,lo,hi,fallback)=>{
-    if(Number.isFinite(value)&&value>=lo&&value<=hi)return value;
-    missing.push(field);return fallback;
-   };
-   const release={mound,missing,releaseX:read(row.relSide,'side',-5,5,base.release.releaseX),
-    releaseY:read(row.relHeight??row.relH,'height',1,9,base.release.releaseY),
-    extension:read(row.ext,'extension',1,12,base.release.extension)};
-   const vaa=row.vaa??row.VertApprAngle,vra=row.vra??row.VertRelAngle;
-   const pitch={id:key,name:base.name,col:base.col,v,h,i,release,
-    vaa:abs(vaa)<=25?vaa:null,vra:abs(vra)<=25?vra:null,
-    zoneTime:row.zoneTime??row.ZoneTime,zoneSpeed:row.zoneSpeed??row.ZoneSpeed};
-   menu.add(new Option((date?date+' · ':'')+'#'+(row.no??index+1)+' · '+num(v)+' mph',String(throws.length)));
-   throws.push(pitch);
-  };
-  if(player.dataType==='raw')player.rawPitches.forEach((r,i)=>addRow(r,'',i,effectiveType(r,player)));
-  else for(const session of player._periodView?.sessions||[])
-   (session.pitchData||[]).forEach((r,i)=>addRow(r,session.date,i,r.key));
+// Explain the constraint used for each individual flight. A draggable
+// hypothetical endpoint must not be labeled as the original TrackMan throw.
+function describeFlight(f){
+ const p=f.p,a=f.inputs,r=f.release;
+ const direct=p.throwLabel?'Recorded VRA':'Average VRA';
+ let basis={vra:p.edits?.vra!=null?'Entered VRA':direct,height:'From plate height',vaa:'From VAA',
+  target:'Plate target',aim:'Aim point'}[f.vertical];
+ const notes=[];
+ const fitted=['height','vra','vaa'].includes(f.vertical);
+ const key=f.vertical==='height'?'plateHeight':f.vertical;
+ if(fitted&&p.coverage?.[key]&&p.edits?.[key]==null)basis+=' · '+p.coverage[key];
+ if(p.edits)notes.push('Temporary inputs active.');
+ if(!fitted&&paths.length===1){
+  if(f.manual)notes.push('Simulated for your target.');
+  else{
+   notes.push('No recorded vertical angle or plate height. Launch depends on the target.');
+   const limits=[-12,12].map(y=>retarget(a,{x:f.end[0]*12,y},true,f));
+   if(limits.every(Boolean))notes.push('Bottom to top of this zone would take '+limits.map(t=>degrees(t.launch.vertical)).join(' to ')+'.');
+  }
+ }else if(!fitted)basis=f.manual?'Custom target':'Assumed target';
+ if(r.missing.length)notes.push('Estimated '+r.missing.join(', ')+'.');
+ if(!f.manual&&inRange(a.zoneTime,.15,1.6)&&f.source!=='ZoneTime'&&abs(a.zoneTime-f.seconds)>.002)
+  notes.push('Flight time does not fit. Check mound distance and extension.');
+ if(inRange(a.vra,-25,25)&&abs(a.vra-f.launch.vertical)>.005)
+  notes.push('Input VRA '+degrees(a.vra)+'.');
+ if(inRange(a.vaa,-25,25)&&abs(a.vaa-f.approach.vertical)>.05)
+  notes.push('Input VAA '+degrees(a.vaa)+'.');
+ if(inRange(a.plateHeight,-2,12)&&abs(a.plateHeight-f.end[1])>1/12)
+  notes.push('Input plate height '+a.plateHeight.toFixed(2)+' ft.');
+ if(f.end[1]<0)notes.push('Projected below ground. Check the inputs.');
+ return {basis,notes};
+}
+const degrees=n=>(n>=.005?'+':'')+(abs(n)<.005?0:n).toFixed(2)+'°';
+function renderAngles(){
+ const body=$('angleRows');
+ body.replaceChildren();
+ $('angles').hidden=!paths.length;
+ for(const [i,f] of paths.entries()){
+  const row=document.createElement('tr'),p=f.p;
+  const {basis,notes}=describeFlight(f);
+  const ten=f.at(0)[2]+10;
+  const rise=f.at(crossing(t=>f.at(t)[2]>=ten))[1]-f.release.releaseY;
+  const name=document.createElement('th'),source=document.createElement('small');
+  name.scope='row';name.style.setProperty('--pitch',p.col);
+  source.textContent=basis;
+  name.append((tunneling?i+1+' · ':'')+p.name,source);
+  row.append(name);
+  for(const value of [degrees(f.launch.vertical),signed(Math.round(rise*120)/10),num(f.rise)+'″',degrees(f.approach.vertical)]){
+   const td=document.createElement('td');td.textContent=value;row.append(td);
+  }
+  body.append(row);
+  if(notes.length&&paths.length>1){
+   const line=document.createElement('tr'),cell=document.createElement('td');
+   cell.colSpan=5;cell.textContent=notes.join(' ');line.append(cell);body.append(line);
+  }
  }
- $('throwLabel').hidden=!throws.length;
+ const f=paths.length===1?paths[0]:null;
+ $('flightCheck').hidden=!f;
+ if(f){
+  const r=f.release;
+  $('flightCheck').textContent=(f.p.throwLabel?'Pitch '+f.p.throwLabel:'Pitch type average')+' · Release '+r.releaseY.toFixed(2)+' ft high, '+
+   abs(r.releaseX).toFixed(2)+' ft off center · Plate '+f.end[1].toFixed(2)+' ft high. '+describeFlight(f).notes.join(' ');
+ }
+}
+let individual=null,manualAim=false,bounds={x:16,y:14};
+const viewing=()=>tunneling?pair:individual?[individual]:current;
+const selected=()=>tunneling?pair[slot]:viewing().length===1?viewing()[0]:null;
+const throwCache=new Map();
+function throwsFor(base){
+ if(throwCache.has(base.id))return throwCache.get(base.id);
+ const list=[];
+ const addRow=(row,date,index,key)=>{
+  if(key!==base.id)return;
+  const v=row.velo??row.speed??row.RelSpeed,h=row.hb??row.HorzBreak,i=row.ivb??row.InducedVertBreak;
+  if(!inRange(v,20,120)||!inRange(h,-60,60)||!inRange(i,-60,60))return;
+  const missing=[];
+  const read=(value,field,lo,hi,fallback)=>{
+   if(inRange(value,lo,hi))return value;
+   missing.push(field);return fallback;
+  };
+  const release={mound,missing,releaseX:read(row.relSide??row.RelSide,'side',-5,5,base.release.releaseX),
+   releaseY:read(row.relHeight??row.relH??row.RelHeight,'height',1,9,base.release.releaseY),
+   extension:read(row.ext??row.Extension,'extension',1,12,base.release.extension)};
+  const throwLabel=(date?date+' · ':'')+'#'+(row.no??index+1)+' · '+num(v)+' mph';
+  list.push({id:key,name:base.name,col:base.col,v,h,i,release,throwLabel,throwIndex:list.length,
+   ...observations(row)});
+ };
+ if(player.dataType==='raw')player.rawPitches.forEach((r,i)=>addRow(r,r.date,i,effectiveType(r,player)));
+ else for(const session of player._periodView?.sessions||[])
+  (session.pitchData||[]).forEach((r,i)=>addRow(r,session.date,i,r.key));
+ throwCache.set(base.id,list);
+ return list;
+}
+function pitchMenu(){
+ const p=selected(),menu=$('throwChoice');
+ const options=p&&!flat?throwsFor(pitches.find(a=>a.id===p.id)):[];
+ $('throwLabel').hidden=!options.length;
+ $('throwTitle').textContent=tunneling?'Pitch '+(slot+1)+' source':'Solo pitch';
+ if(options.length){
+  menu.replaceChildren(new Option('Pitch type average',''),...options.map(t=>new Option(t.throwLabel,String(t.throwIndex))));
+  menu.value=p.throwIndex==null?'':String(p.throwIndex);
+ }
+ $('inputs').hidden=!p||flat;
+ $('inputs').open=false;
+ if(p)fillInputs(p);
 }
 $('throwChoice').onchange=()=>{
- stop();individual=throws[$('throwChoice').value]||null;
- phase=1.2;buildFlights();paint();
-};
-$('fitAngle').onclick=()=>{
- const p=viewing()[0];
- if(!p||!Number.isFinite(p.vaa))return;
- // Keep horizontal aim and fit vertical aim within the visible slider.
- let lo=-14,hi=14;
- for(let j=0;j<12;j++){
-  const y=(lo+hi)/2,f=trajectory(p,p.release,{x:aim.x,y});
-  if(!f)return;
-  if(f.approach.vertical<p.vaa)lo=y;else hi=y;
+ stop();
+ const base=pitches.find(a=>a.id===selected().id);
+ const row=throwsFor(base)[$('throwChoice').value];
+ phase=1.2;
+ if(tunneling){
+  pair[slot]=makeSlot(row||base,pair[slot].fallback);
+  updatePair();
+ }else{
+  individual=row?{...row}:null;manualAim=false;pair=[];
+  pitchMenu();buildFlights();displayTarget();paint();
  }
- targetPreview(aim.x,(lo+hi)/2);
 };
+// Viewer-only inputs let a coach use B1 readings omitted by a PDF.
+// Keep them on the view model, never on a saved player or session.
+const inputs=['vra','plateHeight','vaa','releaseY','extension','zoneTime'];
+function fillInputs(p){
+ for(const field of inputs){
+  const el=$('in-'+field);
+  el.value=p.edits?.[field]??'';
+  const value=p[field]??p.release[field];
+  el.placeholder=Number.isFinite(value)?String(+value.toFixed(field==='zoneTime'?5:2)):'—';
+ }
+ $('clearInputs').disabled=!p.edits;
+}
+function restoreData(){
+ stop();phase=1.2;
+ if(tunneling)pair[slot].manual=false;
+ else manualAim=false;
+ buildFlights();if(tunneling){metrics();previewSlot()}
+ displayTarget();paint();
+}
+$('fitAngle').onclick=restoreData;
+$('inputForm').onsubmit=e=>{
+ e.preventDefault();
+ const p=selected();if(!p)return;
+ const edits={};
+ for(const field of inputs){
+  const el=$('in-'+field);
+  if(el.value!==''&&Number.isFinite(el.valueAsNumber))edits[field]=el.valueAsNumber;
+ }
+ p.edits=Object.keys(edits).length?edits:null;
+ if(!tunneling)pair=[];
+ fillInputs(p);restoreData();
+};
+$('clearInputs').onclick=()=>{
+ const p=selected();if(!p)return;
+ p.edits=null;if(!tunneling)pair=[];
+ fillInputs(p);restoreData();
+};
+function makeSlot(p,fallback){
+ const {flight,cacheKey,...source}=p;
+ return {...source,manual:false,fallback:{...fallback},target:{...fallback}};
+}
+function flightInputs(p){
+ const release={...p.release,mound};
+ if(p.edits?.releaseY!=null){
+  release.releaseY=p.edits.releaseY;
+  release.missing=release.missing.filter(v=>v!=='height');
+ }
+ if(p.edits?.extension!=null){
+  release.extension=p.edits.extension;
+  release.missing=release.missing.filter(v=>v!=='extension');
+ }
+ const {flight,cacheKey,...fields}=p;
+ return {...fields,...p.edits,release};
+}
+const originalFlights=new WeakMap();
 function buildFlights(){
  const items=viewing();
  for(const p of items){
-  const point=tunneling?p.target:aim;
-  const key=[point.x,point.y,tunneling,mound].join('/');
+  const manual=tunneling?p.manual:manualAim;
+  const point=tunneling?(manual?p.target:p.fallback):manual?aim:{x:0,y:0};
+  const key=JSON.stringify([point.x,point.y,tunneling,manual,mound,p.edits]);
   if(p.cacheKey!==key){
-   p.flight=trajectory(p,p.release,point,tunneling);
+   const data=flightInputs(p);
+   const fallback=tunneling?p.fallback:{x:0,y:0};
+   const sourceKey=JSON.stringify([tunneling,mound,p.edits,fallback]);
+   let original=originalFlights.get(p);
+   if(original?.key!==sourceKey){
+    original={key:sourceKey,flight:naturalFlight(data,fallback,tunneling)};
+    originalFlights.set(p,original);
+   }
+   const f=manual?retarget(data,point,tunneling,original.flight):original.flight;
+   p.flight=f?{...f,p,inputs:data,manual}:null;
+   if(tunneling&&!manual)p.target=f?{x:f.end[0]*12,y:(f.end[1]-Y)*12}:{...point};
    p.cacheKey=key;
   }
  }
@@ -1022,26 +1272,14 @@ function buildFlights(){
  }
  for(const el of [canvas,$('camTools'),$('readout'),$('play').parentElement])el.hidden=!!missing.length;
  $('comparison').hidden=!tunneling||items.length<2||!!missing.length;
- $('distance').textContent=(mound===50?'50 ft':'60 ft 6 in')+' mound';
- const check=$('flightCheck');
- check.hidden=paths.length!==1||tunneling;
- $('fitAngle').hidden=check.hidden||!Number.isFinite(paths[0]?.p.vaa);
- $('fitAngle').textContent=individual?'Fit pitch VAA to nearest aim':'Fit average VAA to nearest aim';
- if(!check.hidden){
-  const f=paths[0],p=f.p,r=p.release;
-  const angle=Number.isFinite(p.vaa)?(individual?'Recorded VAA ':'Average VAA ')+p.vaa.toFixed(2)+'°'+
-   (abs(f.approach.vertical-p.vaa)>.06?' (difference '+abs(f.approach.vertical-p.vaa).toFixed(2)+'°)':''):'No recorded VAA';
-  check.textContent='Release '+r.releaseY.toFixed(2)+' ft high · '+Math.abs(r.releaseX).toFixed(2)+' ft off center'+
-   (r.missing.length?' (estimated '+r.missing.join(', ')+')':'')+
-   '. Modeled launch '+num(f.launch.vertical)+'° · rise above release '+num(f.rise)+'″ · VAA '+f.approach.vertical.toFixed(2)+'°. '+angle+'.'+
-   (Number.isFinite(p.vaa)&&Math.sign(aim.y)*(p.vaa-f.approach.vertical)>.06&&abs(aim.y)===14?' Recorded VAA is outside the vertical aim range at this horizontal setting.':'');
- }
+ $('distance').textContent=(mound===60.5?'60 ft 6 in':mound+' ft')+' mound';
+ renderAngles();
  const calibration=paths.filter(f=>f.source!=='Modeled');
- const source=calibration.length?' TrackMan calibration · '+calibration.map(f=>
+ const source=calibration.length?' Drag estimated using '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
- $('modelNote').textContent='Shoulder tilt is estimated from the release point. Flight is modeled from '+(individual?'an individual pitch':'pitch averages')+' with gravity, air resistance and measured break. The distance to the front of the plate accounts for extension.'+source+
-  (tunneling?items.length===1?' Drag the marker to set where the pitch crosses the plate.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
-   ' Aim point is the no-spin arrival location. Each pitch finishes relative to that point by its measured horizontal and induced vertical break. Use Side for a fixed-scale view.');
+ $('modelNote').textContent='Launch is the vertical angle out of the hand. First 10 ft shows the height change over 10 feet of forward travel. VAA is the vertical angle at the front of the plate. Positive angles point up. The model includes gravity, drag and measured movement. Shoulder tilt is estimated.'+source+
+  (tunneling?items.length===1?' Drag the marker to set the plate crossing.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
+   ' The no-spin guide follows the release direction with gravity over the same flight time. HB and IVB show the final offset from that aim point. Use Side for a level view.');
  const chips=paths.map((f,j)=>{
   const el=document.createElement('span'),speed=document.createElement('b');
   el.style.setProperty('--accent',f.p.col);
@@ -1219,8 +1457,10 @@ canvas.addEventListener('keydown',e=>{
 });
 function select(list){
  if(!list.length||tunneling)return;
- if(list.length!==current.length||list.some((p,j)=>p!==current[j]))pair=[];
- current=list;soloChoices();buildFlights();
+ if(list.length!==current.length||list.some((p,j)=>p!==current[j])){
+  pair=[];individual=null;manualAim=false;
+ }
+ current=list;pitchMenu();buildFlights();displayTarget();
  for(let p of pitches){
   const on=current.includes(p),single=on&&current.length===1;
   const box=$(p.id);
@@ -1252,14 +1492,38 @@ function choices(){
 $('full').onclick=()=>select(pitches.slice());
 function setTarget(h,v){
  const point=tunneling?pair[slot].target:aim;
- point.x=min(16,max(-16,Math.round(h*2)/2));point.y=min(14,max(-14,Math.round(v*2)/2));
+ if(tunneling)pair[slot].manual=true;else manualAim=true;
+ point.x=min(bounds.x,max(-bounds.x,Math.round(h*2)/2));point.y=min(bounds.y,max(-bounds.y,Math.round(v*2)/2));
  buildFlights();
  if(tunneling){metrics();previewSlot()}
  displayTarget();paint()
 }
 function displayTarget(){
  if(!current.length)return;
- const point=tunneling?pair[slot].target:aim;
+ const auto=!tunneling&&!manualAim&&paths.length>0;
+ const point=tunneling?pair[slot].target:auto?paths[0].aim:aim;
+ const points=tunneling?pair.map(p=>p.target):auto?paths.map(f=>f.aim):[point];
+ const varied=auto&&points.some(pt=>Math.hypot(pt.x-point.x,pt.y-point.y)>.05);
+ // Expand instead of clipping real pitches to the draggable default zone.
+ if(!dragging){
+  const zoom=max(1,...points.map(p=>max(abs(p.x)/16,abs(p.y)/14)));
+  bounds={x:Math.ceil(16*zoom-1e-7),y:Math.ceil(14*zoom-1e-7)};
+  for(const [id,value] of [['h',bounds.x],['v',bounds.y]]){
+   $(id).min=-value;$(id).max=value;
+  }
+  const w=bounds.x*8+16,h=bounds.y*8+25;
+  $('pad').setAttribute('viewBox',[-w,-h,w*2,h*2].join(' '));
+  $('aimView').setAttribute('y',-h+14);
+ }
+ $('aims').replaceChildren();
+ if(varied)for(const f of paths.slice(1)){
+  const dot=document.createElementNS($('pad').namespaceURI,'circle');
+  dot.setAttribute('cx',8*orientation*f.aim.x);dot.setAttribute('cy',-8*f.aim.y);
+  dot.setAttribute('fill',f.p.col);dot.setAttribute('r',10);
+  $('aims').append(dot);
+ }
+ $('fitAngle').disabled=tunneling?!pair[slot].manual:!manualAim;
+ $('fitAngle').textContent=tunneling&&pair.length>1?'Reset pitch '+(slot+1):'Reset to pitch data';
  if(tunneling){
   for(const [j,p] of pair.entries()){
    const m=$('point'+j);
@@ -1276,7 +1540,11 @@ function displayTarget(){
   $('cross').setAttribute('stroke',pair[slot].col);
  }else{
   $('center').setAttribute('aria-label','Center aim point');
-  $('cross').setAttribute('stroke',teal);
+  const color=varied?paths[0].p.col:teal;
+  $('target').firstElementChild.setAttribute('stroke',color);
+  $('cross').setAttribute('stroke',color);
+  $('targetHelp').textContent=varied?'Crosshair shows '+paths[0].p.name+'. Drag for a shared aim point.':
+   manualAim?'Custom aim. Reset to restore pitch data.':'Drag the aim point or use the sliders.';
  }
  const horizontal=orientation*point.x;
  $('aimView').textContent=orientation<0?'CATCHER’S VIEW':'PITCHER’S VIEW';
@@ -1284,9 +1552,9 @@ function displayTarget(){
  $('h').value=horizontal;$('v').value=point.y;
  const x=8*horizontal,y=-8*point.y;
  $('target').setAttribute('transform','translate('+x+' '+y+')');
- $('cross').setAttribute('d','M-143 '+y+'H143M'+x+' -132V132');
- $('hx').textContent=point.x===0?'Center':abs(point.x)+'″ '+(horizontal>0?'right':'left');
- $('vy').textContent=point.y===0?'Center':abs(point.y)+'″ '+(point.y>0?'up':'down');
+ $('cross').setAttribute('d','M'+(-bounds.x*8-16)+' '+y+'H'+(bounds.x*8+16)+'M'+x+' '+(-bounds.y*8-20)+'V'+(bounds.y*8+20));
+ $('hx').textContent=abs(point.x)<.05?'Center':+num(abs(point.x))+'″ '+(horizontal>0?'right':'left');
+ $('vy').textContent=abs(point.y)<.05?'Center':+num(abs(point.y))+'″ '+(point.y>0?'up':'down');
  $('h').setAttribute('aria-valuetext',$('hx').textContent);$('v').setAttribute('aria-valuetext',$('vy').textContent);
 }
 function previewSlot(){
@@ -1303,21 +1571,23 @@ function targetPreview(h,v){
 }
 $('center').onclick=()=>targetPreview(0,0);
 for(const slider of [$('h'),$('v')])slider.oninput=()=>targetPreview(orientation*Number($('h').value),+$('v').value);
+let dragging=false;
 function drag(el,move){
  let active=-1;
  el.addEventListener('pointerdown',e=>{
   if(e.button!==0||!e.isPrimary)return;
-  e.preventDefault();el.setPointerCapture(e.pointerId);active=e.pointerId;move(e,true)
+  e.preventDefault();el.setPointerCapture(e.pointerId);active=e.pointerId;dragging=true;move(e,true)
  });
  el.addEventListener('pointermove',e=>{if(e.pointerId===active)move(e,false)});
- for(let name of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(name,e=>{if(e.pointerId===active)active=-1});
+ for(let name of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(name,e=>{if(e.pointerId===active){active=-1;dragging=false;displayTarget()}});
 }
 drag($('pad'),(e,first)=>{
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('pad').getScreenCTM().inverse());
  if(tunneling&&first){
   const d=pair.map(item=>Math.hypot(p.x-8*orientation*item.target.x,p.y+8*item.target.y));
   const hit=d.indexOf(Math.min(...d));
-  if(d[hit]<=16&&d[hit]<d[slot])slot=hit;
+  // Selecting an existing dot must not round or override its recorded angle.
+  if(d[hit]<=16){selectSlot(d[slot]<=d[hit]?slot:hit);return;}
  }
  targetPreview(orientation*p.x/8,-p.y/8)
 });
@@ -1350,7 +1620,7 @@ function metrics(){
 }
 const maxPitches=10;
 function selectSlot(j){
- slot=j;displayTarget();previewSlot();paint();
+ slot=j;pitchMenu();displayTarget();previewSlot();paint();
 }
 function updatePair(){
  const multiple=pair.length>2,rows=$('slots');
@@ -1366,7 +1636,7 @@ function updatePair(){
  $('pairBar').hidden=single;
  $('gapLabel').hidden=!sequence;
  $('targetTitle').textContent=single?'Plate location':'Plate locations';
- $('grayHint').lastChild.textContent=single?'No spin at the selected speed':sequence?'No spin for the active pitch':'No spin at the fastest selected speed';
+ $('grayHint').lastChild.textContent=single?'Gravity guide for this pitch':sequence?'Gravity guide for the active pitch':'Gravity guide for the fastest pitch';
  $('swap').hidden=pair.length!==2;$('reorder').hidden=!multiple;
  $('addPitch').disabled=pair.length>=maxPitches;
  $('addPitch').textContent=pair.length>=maxPitches?'10 pitches added':'+ Add pitch';
@@ -1384,7 +1654,10 @@ function updatePair(){
   el.onchange=()=>{
    const pitch=pitches.find(t=>t.id===el.value);
    if(!pitch)return;
-   pair[j]={...pitch,target:pair[j].target};editOrder(j,'type');
+   const prior=pair[j];
+   pair[j]=makeSlot(pitch,prior.fallback);
+   if(prior.manual){pair[j].target={...prior.target};pair[j].manual=true;}
+   editOrder(j,'type');
   };
   row.append(number,el);
   if(!single){
@@ -1412,7 +1685,7 @@ function updatePair(){
  if(!single)updateComparisons();
  if(mode==='pitcher'||mode==='auto')usePreset(mode);
  $('position').textContent=pair.map((p,i)=>(i+1)+' · '+p.name).join('  /  ');
- buildFlights();metrics();displayTarget();previewSlot();paint();
+ pitchMenu();buildFlights();metrics();displayTarget();previewSlot();paint();
 }
 function updateComparisons(){
  for(const [j,id] of ['compareA','compareB'].entries()){
@@ -1436,16 +1709,15 @@ function editOrder(j,focus='slot'){
 }
 function initializePair(){
  if(current.length===1){
-  const pitch=current[0];
-  pair=[{...pitch,target:suggestedTarget(pitch,{x:0,y:0})}];
+  const pitch=individual||current[0];
+  pair=[makeSlot(pitch,{x:0,y:0})];
   slot=0;compareSlots=[];
   return;
  }
- const source=current;
- const first=current[0],second=source.find(p=>p!==first)||first;
+ const first=current[0],second=current.find(p=>p!==first)||first;
  const high=first.i>=second.i?1:-1;
  // Illustrative, editable locations, never taken from recorded pitches.
- pair=[{...first,target:suggestedTarget(first,{x:0,y:high*7})},{...second,target:suggestedTarget(second,{x:Math.sign(second.h)*5,y:-high*7})}];
+ pair=[makeSlot(first,{x:0,y:high*7}),makeSlot(second,{x:Math.sign(second.h)*5,y:-high*7})];
  slot=0;compareSlots=[0,1];
 }
 function choosePlayback(seq){
@@ -1453,7 +1725,7 @@ function choosePlayback(seq){
  $('sequence').setAttribute('aria-pressed',String(sequence));
  $('overlay').setAttribute('aria-pressed',String(!sequence));
  $('gapLabel').hidden=!sequence;
- $('grayHint').lastChild.textContent=sequence?'No spin for the active pitch':'No spin at the fastest selected speed';
+ $('grayHint').lastChild.textContent=sequence?'Gravity guide for the active pitch':'Gravity guide for the fastest pitch';
  if(sequence)start(true);else paint();
 }
 $('sequence').onclick=()=>choosePlayback(true);
@@ -1463,7 +1735,7 @@ $('addPitch').onclick=()=>{
  const pitch=[...current,...pitches].find(p=>!pair.some(q=>p.id===q.id))||current[pair.length%current.length];
  const spots=[[0,0],[-6,7],[6,7],[-6,-7],[6,-7],[-6,0],[6,0],[0,-7],[0,7],[-11,-10],[11,-10],[0,12]];
  const [x,y]=spots.find(([x,y])=>pair.every(q=>Math.hypot(q.target.x-x,q.target.y-y)>3.5))||[0,0];
- pair.push({...pitch,target:suggestedTarget(pitch,{x,y})});
+ pair.push(makeSlot(pitch,{x,y}));
  compareSlots=[pair.length-2,pair.length-1];
  editOrder(pair.length-1);
 };
@@ -1479,7 +1751,7 @@ $('later').onclick=()=>moveSlot(slot+1);
 $('swap').onclick=()=>moveSlot(1-slot);
 function displayMode(isFlat,compare=false){
  stop();flat=isFlat;tunneling=compare;previewing=false;
- if(tunneling){individual=null;$('throwLabel').hidden=true;}
+
  phase=1.2;
  $('overview').classList.toggle('flat',flat);
  $('overview').classList.toggle('tunneling',tunneling);
@@ -1494,8 +1766,8 @@ function displayMode(isFlat,compare=false){
  $('pitchList').hidden=tunneling;
  $('origin').textContent=tunneling?'':sharedNote;
  $('gapLabel').hidden=!(tunneling&&sequence);
- $('breakHint').lastChild.textContent='Dotted lines · break from each no-spin path';
- $('grayHint').lastChild.textContent=tunneling&&sequence?'No spin for the active pitch':'No spin at the fastest selected speed';
+ $('breakHint').lastChild.textContent='Dotted lines · movement from the gravity guide';
+ $('grayHint').lastChild.textContent=tunneling&&sequence?'Gravity guide for the active pitch':'Gravity guide for the fastest pitch';
  if(!current.length)return;
  if(tunneling){
   if(!pair.length)initializePair();
@@ -1503,7 +1775,7 @@ function displayMode(isFlat,compare=false){
  }else{
   if(mode==='pitcher'||mode==='auto')usePreset(mode);
   $('targetHelp').textContent='Drag the target or use the sliders.';
-  displayTarget();select(current);
+  select(current);
  }
 }
 const period=document.getElementById('dz-session-period');
@@ -1514,15 +1786,14 @@ function refresh(){
  const original=getTypeSummary(player);
  const types=TYPE_INFO.map(t=>({...t,color:/^#[0-9a-f]{6}$/i.test(cssColor(t.key))?cssColor(t.key):'#a1bdce'}));
  const slices=player.dataType==='raw'?player.rawPitches.map(p=>({
-  key:effectiveType(p,player),relHeight:p.relHeight??p.relH,relSide:p.relSide,ext:p.ext,
-  zoneTime:p.zoneTime??p.ZoneTime,zoneSpeed:p.zoneSpeed??p.ZoneSpeed,
-  vra:p.vra??p.VertRelAngle,hra:p.hra??p.HorzRelAngle,vaa:p.vaa??p.VertApprAngle,haa:p.haa??p.HorzApprAngle
+  key:effectiveType(p,player),relHeight:p.relHeight??p.relH??p.RelHeight,relSide:p.relSide??p.RelSide,ext:p.ext??p.Extension,
+  ...observations(p)
  })):null;
  const data=flightData(original,types,window.DZ_MOVEMENT_SCREENING?.effectiveHand(player),slices,player);
  data.mound=mound;
  for(const p of data.pitches)p.release.mound=mound;
  ({pitches,hand,releaseX,releaseY}=data);
- L=releaseDistance(data.extension,mound);shared=data;pair=[];
+ L=releaseDistance(data.extension,mound);shared=data;pair=[];individual=null;manualAim=false;throwCache.clear();
  const showPeriod=player.dataType==='aggregate'&&!!player._periodView;
  $('window').hidden=!showPeriod;
  if(showPeriod){

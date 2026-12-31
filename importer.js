@@ -2,7 +2,7 @@
 'use strict';
 const $=id=>document.getElementById(id), fields=['n','velo','veloMax','spin','spinMax','ext','ivb','hb','tilt','strike','strikeExt','out','vaa','relHeight','relSide','axis2d','axis3d','gyro'];
 const names={fb:'Fastball',cb:'Curveball',ch:'ChangeUp',sk:'Sinker',sw:'Sweeper',sp:'Splitter',sl:'Slider',ct:'Cutter',kn:'Knuckleball',ot:'Other'};
-const aliases={fastball:'fb','four-seam':'fb',fourseam:'fb',fourseamfastball:'fb','four-seamfastball':'fb',curveball:'cb',changeup:'ch',sinker:'sk',sweeper:'sw',splitter:'sp',slider:'sl',cutter:'ct',knuckleball:'kn',other:'ot'};
+const aliases={twoseam:'sk',twoseamfastball:'sk',fourseamer:'fb',fastball:'fb','four-seam':'fb',fourseam:'fb',fourseamfastball:'fb','four-seamfastball':'fb',curveball:'cb',changeup:'ch',sinker:'sk',sweeper:'sw',splitter:'sp',slider:'sl',cutter:'ct',knuckleball:'kn',other:'ot'};
 let db,user,mode,id,creatingManual=false,rows=[],fileName='',fileHash='',pdfText='',reportFormat='count-summary',detectedThrowingHand=null,selectedSourceSessions=null,individualPitches=[],sessionDate=null,sessionFingerprint=null,reportPlayerName=null,overrideConfirmationKey=null,overridePendingKey=null;
 const err=e=>{ $('session-import-status').textContent=String(e?.message||e); };
 const policy=()=>window.DZ_IMPORT_OVERRIDE_POLICY;
@@ -38,16 +38,23 @@ function refreshOverrideWarning(){
 const num=(s,int=false)=>{if(s===null||s===undefined||String(s).trim()==='')return null;const v=Number(String(s).replace(/,/g,'').replace('%',''));return Number.isFinite(v)?int?Math.round(v):Math.round(v*100)/100:null;};
 const key=s=>aliases[String(s||'').toLowerCase().replace(/[ _]/g,'')]||Object.keys(names).find(k=>names[k].toLowerCase()===String(s).toLowerCase())||null;
 const empty=k=>({name:names[k],key:k,...Object.fromEntries(fields.map(f=>[f,null]))});
-const timing=['zoneTime','zoneSpeed','vra','hra','haa'];
+const timing=['zoneTime','zoneSpeed','vra','hra','haa','plateHeight','plateSide','vb'];
+const aliasesTM={vra:'VertRelAngle',hra:'HorzRelAngle',haa:'HorzApprAngle',vaa:'VertApprAngle',
+ plateHeight:'PlateLocHeight',plateSide:'PlateLocSide',vb:'VertBreak',ivb:'InducedVertBreak',
+ hb:'HorzBreak',ext:'Extension',velo:'RelSpeed',relHeight:'RelHeight',relSide:'RelSide'};
+const precise={vra:[-25,25],hra:[-25,25],haa:[-25,25],vaa:[-25,25],plateHeight:[-2,12],plateSide:[-8,8],vb:[-200,60]};
+const sourceTypes=new WeakMap();
 function measurement(f,value){
  if(f==='tilt')return value||null;
  if(f==='zoneTime'){
   const v=Number(value);
   return Number.isFinite(v)&&v>=.15&&v<=1.6?Math.round(v*1e6)/1e6:null;
  }
- if(['vra','hra','haa'].includes(f)){
+ if(precise[f]){
   if(value==null||String(value).trim()==='')return null;
-  const v=num(value);return Number.isFinite(v)&&Math.abs(v)<=25?v:null;
+  const v=Number(String(value).trim().replace(/°$/,'').replace(/^−/,'-'));
+  const [lo,hi]=precise[f];
+  return Number.isFinite(v)&&v>=lo&&v<=hi?Math.round(v*1e6)/1e6:null;
  }
  if(f==='zoneSpeed'){
   const v=num(value);
@@ -59,12 +66,12 @@ function reviewRow(r,fromCSV){
  const k=key(r.name||names[r.key]);
  if(!k)return null;
  const out=empty(k);
- for(const f of fields)out[f]=measurement(f,r[f]);
+ for(const f of fields)out[f]=measurement(f,r[f]??r[aliasesTM[f]]);
  for(const f of timing){
-  const value=measurement(f,r[f]??r[f[0].toUpperCase()+f.slice(1)]??r[({vra:'VertRelAngle',hra:'HorzRelAngle',haa:'HorzApprAngle'})[f]]);
+  const value=measurement(f,r[f]??r[f[0].toUpperCase()+f.slice(1)]??r[aliasesTM[f]]);
   if(value!=null)out[f]=value;
  }
- if(fromCSV&&r.validCounts)out.validCounts={...r.validCounts};
+ if(fromCSV&&r.validCounts){out.validCounts={...r.validCounts};sourceTypes.set(out,k);}
  return out;
 }
 // TrackMan names can contain quoted commas. Keep all measurement columns aligned.
@@ -84,18 +91,41 @@ function csvCells(line){
  return cells;
 }
 function csv(text){
+ individualPitches=[];
  const lines=text.trim().split(/\r?\n/).map(csvCells);
  const h=lines.shift().map(x=>x.toLowerCase().replace(/[^a-z0-9]/g,''));
- const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension'],ivb:['ivb','inducedverticalbreak'],hb:['hb','horzbreak','horizontalbreak'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle','vertapprangle'],vra:['vra','verticalreleaseangle','vertrelangle'],hra:['hra','horizontalreleaseangle','horzrelangle'],haa:['haa','horizontalapproachangle','horzapprangle'],relHeight:['relheight','releaseheight'],relSide:['relside','releaseside'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro'],zoneSpeed:['zonespeed','zonespeedmph'],zoneTime:['zonetime','zonetimes','zonetimesec']};
+ const lookup={name:['pitchtype','taggedpitchtype','pitch','type'],n:['n','count','pitches','pitchcount'],velo:['velo','velocity','avgvelo','relspeed','speed','relspeedmph','releasespeed','releasespeedmph'],veloMax:['maxvelo','maxvelocity'],spin:['spin','spinrate','avgspin'],spinMax:['maxspin'],ext:['ext','extension','extensionft'],ivb:['ivb','inducedverticalbreak','inducedvertbreak','inducedvertbreakin','ivbin'],vb:['vertbreak','verticalbreak','vertbreakin'],plateHeight:['platelocheight','plateheight','plateheightft','platelocheightft'],plateSide:['platelocside','plateside','platesideft','platelocsideft'],hb:['hb','horzbreak','horizontalbreak','horzbreakin','hbin'],tilt:['tilt'],strike:['strike','strikepct'],strikeExt:['strikeext'],out:['out','outpct'],vaa:['vaa','verticalapproachangle','vertapprangle','vertapprangledeg','verticalapproachangledeg'],vra:['vra','verticalreleaseangle','vertrelangle','vertrelangledeg','verticalreleaseangledeg'],hra:['hra','horizontalreleaseangle','horzrelangle'],haa:['haa','horizontalapproachangle','horzapprangle'],relHeight:['relheight','releaseheight','relheightft','releaseheightft'],relSide:['relside','releaseside','relsideft','releasesideft'],axis2d:['2dspinaxis'],axis3d:['3dspinaxis'],gyro:['gyro'],zoneSpeed:['zonespeed','zonespeedmph'],zoneTime:['zonetime','zonetimes','zonetimesec']};
  const ix=Object.fromEntries(Object.entries(lookup).map(([f,a])=>[f,h.findIndex(x=>a.includes(x))]));
+ // Preserve precision before aggregation. Archive only numeric flight fields,
+ // never arbitrary columns, names or free text from a raw TrackMan file.
+ if(ix.name<0)ix.name=h.indexOf('autopitchtype');
  if(ix.name<0)throw Error('Missing Pitch Type column in CSV');
- const data=lines.map(c=>{
+ const noIndex=h.indexOf('pitchno'),measures=['velo','spin','ivb','hb','ext','relHeight','relSide','vaa',...timing];
+ const distinct=field=>[...new Set(lines.map(c=>c[h.indexOf(field)]).filter(Boolean))];
+ if(ix.n<0){
+  const arms=distinct('pitcher');
+  if(arms.length>1||distinct('pitcherid').length>1||distinct('date').length>1)
+   throw Error('CSV contains multiple pitchers or dates. Export one pitcher and one session at a time.');
+  reportPlayerName=arms[0]||null;
+ }
+ const cleanRows=[];
+ const data=lines.map((c,index)=>{
   const k=key(c[ix.name]);if(!k)return null;
   const r=empty(k);
   for(const f of [...fields,...timing])if(ix[f]>=0)r[f]=measurement(f,c[ix[f]]);
+  if(ix.n<0){
+   const no=Number(c[noIndex]),pitch={key:k,no:Number.isSafeInteger(no)&&no>0?no:index+1};
+   for(const f of measures){
+    if(!Number.isFinite(r[f]))continue;
+    const raw=Number(c[ix[f]]);
+    pitch[f]=Number.isFinite(raw)?raw:r[f];
+   }
+   cleanRows.push(pitch);
+  }
   return r;
  }).filter(Boolean);
  if(ix.n>=0)return data;
+ individualPitches=cleanRows;
  const g={};
  for(const r of data)(g[r.key]??=[]).push(r);
  return Object.entries(g).map(([k,rs])=>{
@@ -112,6 +142,11 @@ function csv(text){
   }
   return r;
  });
+}
+function csvPitches(reviewed){
+ if(individualPitches.length>600)return [];
+ const remap=new Map(reviewed.filter(r=>sourceTypes.has(r)).map(r=>[sourceTypes.get(r),r.key]));
+ return individualPitches.filter(p=>remap.has(p.key)).map(p=>({...p,key:remap.get(p.key)}));
 }
 async function pdf(file){
  if(!window.DZ_TRACKMAN_PDF)throw Error('Trackman PDF reader did not load. Refresh the page and try again.');
@@ -147,18 +182,18 @@ function render(){
  const extra=timing.filter(f=>rows.some(r=>r[f]!=null));
  for(const f of extra){
   const th=document.createElement('th');
-  th.dataset.timing=f;th.textContent=({zoneTime:'Zone time (s)',zoneSpeed:'Plate speed (mph)',vra:'Vertical release (°)',hra:'Horizontal release (°)',haa:'Horizontal approach (°)'})[f];
+  th.dataset.timing=f;th.textContent=({zoneTime:'Zone time (s)',zoneSpeed:'Plate speed (mph)',vra:'Vertical release (°)',hra:'Horizontal release (°)',haa:'Horizontal approach (°)',plateHeight:'Plate height (ft)',plateSide:'Plate side (ft)',vb:'Total vertical break (in)'})[f];
   header.insertBefore(th,header.lastElementChild);
  }
  rows.forEach((r,i)=>{const tr=document.createElement('tr'),td=document.createElement('td'),sel=document.createElement('select');sel.className='type-select';Object.entries(names).forEach(([k,n])=>sel.add(new Option(n,k)));sel.value=r.key;sel.onchange=()=>{r.key=sel.value;r.name=names[r.key];};td.append(sel);tr.append(td);
- [...fields,...extra].forEach(f=>{const c=document.createElement('td'),input=document.createElement('input');input.className='session-cell';input.type=f==='tilt'?'text':'number';input.step=f==='zoneTime'?'0.000001':['n','spin','spinMax','strike','strikeExt','out'].includes(f)?'1':'0.01';input.value=r[f]??'';input.placeholder=reportFormat==='pitch-type-summary'&&f==='n'?'Not in PDF':'—';
+ [...fields,...extra].forEach(f=>{const c=document.createElement('td'),input=document.createElement('input');input.className='session-cell';input.type=f==='tilt'?'text':'number';input.step=f==='zoneTime'||precise[f]?'0.000001':['n','spin','spinMax','strike','strikeExt','out'].includes(f)?'1':'0.01';input.value=r[f]??'';input.placeholder=reportFormat==='pitch-type-summary'&&f==='n'?'Not in PDF':'—';
  if(reportFormat==='pitch-type-summary'&&f==='n'){input.disabled=true;input.title='This report does not include pitch counts or usage.';}
  input.setAttribute('aria-label',r.name+' '+f);
  input.oninput=()=>{
   r[f]=measurement(f,input.value.trim());
   if(r.validCounts)delete r.validCounts[f];
   if(f==='n')delete r.validCounts;
-  input.setCustomValidity(timing.includes(f)&&input.value&&r[f]==null?'Check units and range.':'');
+  input.setCustomValidity((timing.includes(f)||f==='vaa')&&input.value&&r[f]==null?'Check units and range.':'');
  };c.append(input);tr.append(c);});
  const c=document.createElement('td'),b=document.createElement('button');b.type='button';b.textContent='Remove';b.onclick=()=>{rows.splice(i,1);render();};c.append(b);tr.append(c);body.append(tr);});
 }
@@ -272,9 +307,11 @@ $('session-read').onclick=async()=>{
    ? 'This PDF shows pitch-type averages but no pitch counts, usage percentages, maximum velocities or exact session count. The portal will NOT invent them. Uploads of this format replace the prior summary (with the prior values archived), NOT add a session or merge averages. Existing count-based profiles cannot be overwritten with this format.'
    : reportFormat==='individual-session'
      ? 'Verified '+individualPitches.length+' color-coded pitches against Trackman’s summary from '+sessionDate+'. Pitch-type averages are computed from measured rows, ignoring missing cells; review before saving. Raw measurements will be archived with this session.'
+     : individualPitches.length>600?'This CSV exceeds 600 pitches. Only averages will be saved. Split the file into sessions to retain individual pitches.'
+     : individualPitches.length?individualPitches.length+' recognized CSV pitches. Individual flight measurements are saved with this session. Edits to averages do not change the original measurements.'
      : 'Only the selected new session may be uploaded. If this PDF includes multiple sessions, export a single new session instead.';
  err(mismatches().length&&window.DZ_IS_ADMIN?'Name/date discrepancy detected. Review the data, enable Admin Override, and confirm before saving.':rows.length?'Review every field; correct or add missing data before saving.':'No reliable summary found. Add pitch types and enter values manually using the PDF text below.');}
- catch(e){rows=[];render();refreshOverrideWarning();const why=String(e?.message||e);const unsafe=/The report is for |This PDF contains .* selected sessions|Trackman individual-session import failed:|Individual-session PDF is missing/.test(why);if(unsafe){fileHash='';$('session-review').style.display='none';err(why+' No changes were saved.');}else{$('session-review').style.display='block';err('Extraction incomplete: '+why+'. You may add pitch types manually if the report is for the correct player.');}}
+ catch(e){rows=[];render();refreshOverrideWarning();const why=String(e?.message||e);const unsafe=/CSV contains multiple pitchers|The report is for |This PDF contains .* selected sessions|Trackman individual-session import failed:|Individual-session PDF is missing/.test(why);if(unsafe){fileHash='';$('session-review').style.display='none';err(why+' No changes were saved.');}else{$('session-review').style.display='block';err('Extraction incomplete: '+why+'. You may add pitch types manually if the report is for the correct player.');}}
  finally{b.disabled=false;}
 };
 $('session-save').onclick=async()=>{
@@ -282,8 +319,8 @@ $('session-save').onclick=async()=>{
  if(!window.DZ_AUTHORIZED||!window.DZ_CAN_UPLOAD)throw Error('Only administrators and pitching coaches can upload Trackman files.');
  if(!fileHash)throw Error('Read a file first.');
  if(!rows.length)throw Error('Add at least one pitch type.');
- const invalidTiming=$('session-pitch-rows').querySelector('input:invalid[aria-label$="zoneTime"], input:invalid[aria-label$="zoneSpeed"]');
- if(invalidTiming){invalidTiming.reportValidity();throw Error('Check zone time in seconds and plate speed in mph.');}
+ const invalidTiming=$('session-pitch-rows').querySelector([...timing,'vaa'].map(f=>'input:invalid[aria-label$=" '+f+'"]').join(','));
+ if(invalidTiming){invalidTiming.reportValidity();throw Error('Check the highlighted measurement and its units.');}
  const seen=new Set();for(const r of rows){if(seen.has(r.key))throw Error('Duplicate pitch type');seen.add(r.key);if(reportFormat!=='pitch-type-summary'&&(!Number.isInteger(r.n)||r.n<1))throw Error(r.name+': pitch count must be a positive integer');
  if(reportFormat==='pitch-type-summary')r.n=null;if(r.velo==null||r.velo<20||r.velo>120)throw Error(r.name+': average velocity must be 20–120 mph');if(r.veloMax!=null&&r.veloMax<r.velo)throw Error(r.name+': max velocity is below average');for(const f of ['strike','strikeExt','out'])if(r[f]!=null&&(r[f]<0||r[f]>100))throw Error(r.name+': invalid '+f);}
  const enteredDate=$('session-date').value.trim();
@@ -350,7 +387,7 @@ $('session-save').onclick=async()=>{
    sessionFingerprint:sessionFingerprint||null,
    sourceSessionCount:sessionKind==='single'?1:selectedSourceSessions,
    pitches:incoming.map(p=>({...p})),
-   pitchData:reportFormat==='individual-session'?individualPitches.map(p=>({...p})):[],
+   pitchData:reportFormat==='individual-session'?individualPitches.map(p=>({...p})):csvPitches(rows),
    importedBy:user.email,
    ...(overrideAudit?{adminOverride:overrideAudit}:{})
  };
@@ -358,6 +395,8 @@ $('session-save').onclick=async()=>{
    reportFormat,sourceSessionCount:reportFormat==='pitch-type-summary'?null:(selectedSourceSessions||1),
    pitchCount:reportFormat==='pitch-type-summary'?null:incoming.reduce((s,r)=>s+r.n,0),
    ...(overrideAudit?{adminOverride:overrideAudit}:{})};
+ // Keep the individual rows only on the immutable session, outside /players.
+ if(sessionRecord.pitchData.length)audit.pitchDataStoredInSession=true;
  if(reportFormat==='individual-session'){
    if(!sessionFingerprint||!individualPitches.length||(!sessionDate&&!overrideAudit))
      throw Error('Re-read this individual session PDF before saving.');
@@ -365,9 +404,6 @@ $('session-save').onclick=async()=>{
      throw Error('Session has more than 600 individual pitches; split the export to keep the player record safe.');
    audit.sessionDate=sessionDate;
    audit.sessionFingerprint=sessionFingerprint;
-   // Raw measurements now belong only to the immutable session document,
-   // not the bounded /players import-history array (Firestore 1 MiB limit).
-   audit.pitchDataStoredInSession=true;
  }
  if(reportFormat==='pitch-type-summary'&&mode==='update'&&!dzNoTrackman(PLAYERS[id])){
    if(!window.confirm('Replace this player\'s prior pitch-type averages with this report? The previous averages will remain in the import history, and scouting grades/notes will be preserved. Pitch counts and usage are not available in this report.'))return;

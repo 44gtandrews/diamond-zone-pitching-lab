@@ -96,3 +96,39 @@ assert.equal(reviewRow({key:'fb',n:1,ZoneTime:421},false).zoneTime,undefined);
 assert.equal(reviewRow({key:'fb',n:1,ZoneSpeed:220},false).zoneSpeed,undefined);
 assert.equal(legacy.zoneTime,undefined);
 console.log('ZoneTime and ZoneSpeed CSV/JSON parsing, precision, optional values and weighted averages passed.');
+
+// Ensure that individual TrackMan measurements survive CSV review and that
+// a summary with missing fields never contributes a zero to a later average.
+{
+ const helpers=vm.runInNewContext(helper+';({csv,reviewRow,csvPitches})',{});
+ const raw='PitchNo,Pitcher,TaggedPitchType,RelSpeed,InducedVertBreak,HorzBreak,VertBreak,VertRelAngle,HorzRelAngle,VertApprAngle,HorzApprAngle,RelHeight,RelSide,Extension,PlateLocHeight,PlateLocSide,ZoneTime,Notes\n'+
+  '7,"Demo, T",Fastball,76.373125,11.06411,8,-30.01,0,-3.0041,-5.215,-2.43,4.75,2.1,5.4,2.84374,0,.456,private\n'+
+  '8,"Demo, T",Fastball,76.98432,12.16497,9,-29.4,-.4512,-2.45,-6,-2.2,4.8,2,5.55,1.91323,-.46,.454,private\n'+
+  '9,"Demo, T",Fastball,76.5,10.5,10,,,,,,4.9,1.99,5.5,,,,private\n'+
+  '10,"Demo, T",Slider,70,-6,-5,,1.12,,,,4.7,2.3,5.1,,,,private';
+ const rows=helpers.csv(raw).map(r=>helpers.reviewRow(r,true));
+ assert.equal(rows[0].vra,-.2256);assert.equal(rows[0].validCounts.vra,2);
+ assert.equal(rows[0].plateHeight,2.378485);
+ const pitches=helpers.csvPitches(rows);
+ assert.equal(pitches.length,4);
+ assert.equal(pitches[0].no,7);assert.equal(pitches[0].vra,0);
+ assert.equal(pitches[0].ivb,11.06411);assert.equal(pitches[0].velo,76.373125);
+ assert.equal(pitches[0].vb,-30.01);assert.equal(pitches[0].plateSide,0);
+ assert.equal(pitches[2].vra,undefined);assert.equal(pitches[2].plateHeight,undefined);
+ assert.doesNotMatch(JSON.stringify(pitches),/Demo|private/);
+ const roll=h.aggregate([{pitches:rows},{pitches:[{key:'fb',n:24,velo:72}]}]);
+ assert.equal(roll[0].vra,-.2256);assert.equal(roll[0].validCounts.vra,2);
+ assert.equal(roll[0].plateHeight,2.378485);
+ rows[0].key='sk';
+ assert.ok(helpers.csvPitches(rows.slice(0,1)).every(p=>p.key==='sk'));
+ assert.throws(()=>helpers.csv(raw.replace('Demo, T','Example, B')),/multiple pitchers/);
+ const w={};
+ vm.runInNewContext(fs.readFileSync('trackman-pdf.js','utf8'),{window:w});
+ const line=(y,values)=>values.map((s,i)=>({x:30+48*i,y,s}));
+ const result=w.DZ_TRACKMAN_PDF.parsePages([{width:612,items:[
+  ...line(150,['Pitch Type','mph','RPM','IVB','HB','Extension','Rel Height (ft)','Rel Side (ft)','2D Spin Axis','VRA','VAA','Plate Height (ft)']),
+  ...line(166,['Fastball','86','2121','15','9','5.9','5.2','2.1','165','−0.27°','-4.95°','2.8'])
+ ]}]).pitches[0];
+ assert.equal(result.vra,-.27);assert.equal(result.vaa,-4.95);assert.equal(result.plateHeight,2.8);
+ console.log('TrackMan CSV individual flight fields, angle coverage and optional PDF columns passed.');
+}

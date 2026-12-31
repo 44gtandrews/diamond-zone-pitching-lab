@@ -33,7 +33,12 @@
      ['relSide',/rel\s*side/i],
      ['axis2d',/^2d\s*spin\s*axis$/i],
      ['axis3d',/^3d\s*spin\s*axis$/i],
-     ['gyro',/^gyro$/i]
+     ['gyro',/^gyro$/i],
+     ['vra',/^(?:vra|vert(?:ical)?\.?\s*rel(?:ease)?\.?\s*angle)(?:\s*\(?°\)?)?$/i],
+     ['vaa',/^(?:vaa|vert(?:ical)?\.?\s*appr(?:oach)?\.?\s*angle)(?:\s*\(?°\)?)?$/i],
+     ['plateHeight',/^plate\s*(?:loc\.?\s*)?height(?:\s*\(ft\))?$/i],
+     ['plateSide',/^plate\s*(?:loc\.?\s*)?side(?:\s*\(ft\))?$/i],
+     ['zoneTime',/^zone\s*time(?:\s*\(s\))?$/i]
    ];
    const seen=new Map(),names=[],hands=[];
    for(const page of pages){
@@ -76,7 +81,7 @@
            axis2d:null,axis3d:null,gyro:null
          };
          for(const it of record.items){
-           const value=number(it.s);
+           const value=number(it.s.replace(/°$/,'').replace(/^−/,'-'));
            if(value===null || it.x<positions.velo-4)continue;
            let closest=null,d=Infinity;
            for(const [field,x] of Object.entries(positions)){
