@@ -896,7 +896,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   path([ref,tip],'#06122199',7);
   path([ref,tip],p.col,4.6,null,[.1,11]);
  }
- const compared=tunneling&&!sequence?compareSlots.map(j=>items[j]):[];
+ const compared=tunneling&&!sequence&&items.length>1?compareSlots.map(j=>items[j]):[];
  if(compared.length&&compared.every(p=>at(p)>=p.flight.tunnelTime)){
   const spots=compared.map(p=>view(p.flight.tunnel));
   path(spots,'#e2f3f4b0',2.5,null,[5,5]);
@@ -1021,7 +1021,7 @@ function buildFlights(){
   $('unavailable').textContent='No physical flight fits the speed and location for '+missing.map(p=>p.name).join(', ')+'. Try another location or pitch.';
  }
  for(const el of [canvas,$('camTools'),$('readout'),$('play').parentElement])el.hidden=!!missing.length;
- $('comparison').hidden=!tunneling||!!missing.length;
+ $('comparison').hidden=!tunneling||items.length<2||!!missing.length;
  $('distance').textContent=(mound===50?'50 ft':'60 ft 6 in')+' mound';
  const check=$('flightCheck');
  check.hidden=paths.length!==1||tunneling;
@@ -1040,7 +1040,7 @@ function buildFlights(){
  const source=calibration.length?' TrackMan calibration · '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
  $('modelNote').textContent='Shoulder tilt is estimated from the release point. Flight is modeled from '+(individual?'an individual pitch':'pitch averages')+' with gravity, air resistance and measured break. The distance to the front of the plate accounts for extension.'+source+
-  (tunneling?' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
+  (tunneling?items.length===1?' Drag the marker to set where the pitch crosses the plate.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' Aim point is the no-spin arrival location. Each pitch finishes relative to that point by its measured horizontal and induced vertical break. Use Side for a fixed-scale view.');
  const chips=paths.map((f,j)=>{
   const el=document.createElement('span'),speed=document.createElement('b');
@@ -1072,7 +1072,7 @@ function paint(){
  const frame=frameAt(phase);
  showSpeeds(frame);
  if(tunneling){
-  const caption=sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+' · '+pair[frame.slot].name+
+  const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+' · '+pair[frame.slot].name+
    (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
   if($('pairStatus').textContent!==caption)$('pairStatus').textContent=caption;
  }
@@ -1270,7 +1270,7 @@ function displayTarget(){
    $('slot'+j).style.setProperty('--accent',p.col);
   }
   $('locations').append($('point'+slot));
-  $('targetHelp').textContent='Drag a marker or tap to place pitch '+(slot+1)+'.';
+  $('targetHelp').textContent=pair.length===1?'Drag or tap to place the pitch.':'Drag a marker or tap to place pitch '+(slot+1)+'.';
   $('earlier').disabled=slot===0;$('later').disabled=slot===pair.length-1;
   $('center').setAttribute('aria-label','Center pitch '+(slot+1));
   $('cross').setAttribute('stroke',pair[slot].col);
@@ -1336,7 +1336,7 @@ function drawPlot(){
  $('plot').innerHTML=svg+'</svg>';
 }
 function metrics(){
- if(!paths.length)return;
+ if(paths.length<2)return;
  const c=comparison(...compareSlots.map(j=>paths[j]));
  const inches=v=>num(v)+'″';
  $('mRelease').textContent=c.release===null?'—':inches(c.release);
@@ -1356,7 +1356,18 @@ function updatePair(){
  const multiple=pair.length>2,rows=$('slots');
  const scroll=rows.scrollTop;
  rows.replaceChildren();$('locations').replaceChildren();
- $('swap').hidden=multiple;$('reorder').hidden=!multiple;
+ const single=pair.length===1;
+ if(single){
+  sequence=false;
+  compareSlots=[];
+  $('sequence').setAttribute('aria-pressed','false');
+  $('overlay').setAttribute('aria-pressed','true');
+ }
+ $('pairBar').hidden=single;
+ $('gapLabel').hidden=!sequence;
+ $('targetTitle').textContent=single?'Plate location':'Plate locations';
+ $('grayHint').lastChild.textContent=single?'No spin at the selected speed':sequence?'No spin for the active pitch':'No spin at the fastest selected speed';
+ $('swap').hidden=pair.length!==2;$('reorder').hidden=!multiple;
  $('addPitch').disabled=pair.length>=maxPitches;
  $('addPitch').textContent=pair.length>=maxPitches?'10 pitches added':'+ Add pitch';
  for(const [j,p] of pair.entries()){
@@ -1376,7 +1387,7 @@ function updatePair(){
    pair[j]={...pitch,target:pair[j].target};editOrder(j,'type');
   };
   row.append(number,el);
-  if(multiple){
+  if(!single){
    const remove=document.createElement('button');
    remove.type='button';remove.className='remove';remove.textContent='×';
    remove.setAttribute('aria-label','Remove pitch '+(j+1));
@@ -1398,7 +1409,7 @@ function updatePair(){
  }
  rows.scrollTop=scroll;
  $('compareSelect').hidden=!multiple;
- updateComparisons();
+ if(!single)updateComparisons();
  if(mode==='pitcher'||mode==='auto')usePreset(mode);
  $('position').textContent=pair.map((p,i)=>(i+1)+' · '+p.name).join('  /  ');
  buildFlights();metrics();displayTarget();previewSlot();paint();
@@ -1424,7 +1435,13 @@ function editOrder(j,focus='slot'){
  rows.scrollTop+=max(0,r.bottom-box.bottom)+min(0,r.top-box.top);
 }
 function initializePair(){
- const source=current.length>1?current:pitches;
+ if(current.length===1){
+  const pitch=current[0];
+  pair=[{...pitch,target:suggestedTarget(pitch,{x:0,y:0})}];
+  slot=0;compareSlots=[];
+  return;
+ }
+ const source=current;
  const first=current[0],second=source.find(p=>p!==first)||first;
  const high=first.i>=second.i?1:-1;
  // Illustrative, editable locations, never taken from recorded pitches.
