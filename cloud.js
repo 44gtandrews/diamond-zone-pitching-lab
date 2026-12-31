@@ -25,6 +25,8 @@
     activitySession=null;
     window.DZ_SET_PORTAL_LOADING?.(false);
     window.DZ_ARSENAL?.reset();
+    window.DZ_PITCH_SANDBOX?.close();
+    if($('cloud-sandbox-nav'))$('cloud-sandbox-nav').style.display='none';
     window.DZ_AT_HOME_RESET?.();
     window.DZ_PITCH_COUNTS_RESET?.();
     window.DZ_WORKLOAD_STRENGTH_RESET?.();
@@ -404,6 +406,7 @@
     $('cloud-bar').style.display='block';
     $('cloud-identity').textContent=activeUser.email+' · '+ROLE_LABELS[staff.role];
     $('cloud-admin-nav').style.display=window.DZ_IS_ADMIN?'':'none';
+    if($('cloud-sandbox-nav'))$('cloud-sandbox-nav').style.display=window.DZ_PITCH_SANDBOX?.canOpen()?'':'none';
     $('cloud-directory-nav').style.display=parent?'none':'';
     $('cloud-edit-profile').style.display=window.DZ_IS_ADMIN?'':'none';
     $('cloud-inactivate-player').style.display=window.DZ_IS_ADMIN?'':'none';
@@ -595,7 +598,9 @@
     }catch(e){notify(status,friendly(e),true);}
   });
   $('cloud-verify-signout').addEventListener('click',()=>auth.signOut());
-  $('cloud-signout').addEventListener('click',()=>auth.signOut());
+  $('cloud-signout').addEventListener('click',()=>{
+    if(window.DZ_PITCH_SANDBOX?.confirmExit()!==false)auth.signOut();
+  });
 
   // Edit only mutable profile identity fields; all player IDs and sessions remain intact.
   let editingPlayer=null;

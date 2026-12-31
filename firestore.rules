@@ -325,6 +325,48 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/players/$(playerId)).data.get('inactive', false) != true;
       allow list, write: if false;
     }
+    // Personal simulations live outside all player and session paths.
+    match /pitchSandboxes/{owner}/arsenals/{arsenalId} {
+      function ownsSandbox() {
+        return canWritePitching() && request.auth.uid == owner;
+      }
+      // Per-user storage. Enforce shape, size, safe labels and core data here.
+      // The viewer independently validates every optional measurement, range
+      // and tunnel reference before it can enter the solver.
+      function validPitch(p, fields) {
+        return p.keys().hasOnly(fields)
+          && p.name.matches('^.{1,32}$')
+          && p.color.matches('^#[0-9a-fA-F]{6}$')
+          && p.velo >= 20 && p.velo <= 120;
+      }
+      function validArsenal() {
+        let d = request.resource.data;
+        let p = d.pitches;
+        let count = p.size();
+        // Evaluate the allowed keys once for the entire list to stay within
+        // Firestore's expression budget for a full ten-pitch arsenal.
+        let fields = [
+          'key','name','color','velo','hb','ivb','relHeight','relSide','ext',
+          'spin','axis','vra','hra','vaa','zoneTime','plateHeight','plateSide'
+        ];
+        return ownsSandbox()
+          && d.keys().hasOnly(['version','name','hand','mound','pitches','aim','tunnel','revision','updatedAt'])
+          && d.version == 1 && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+          && d.hand in ['R','L'] && d.mound >= 40 && d.mound <= 65
+          && (d.aim == null || (d.aim.keys().hasOnly(['x','y']) && d.aim.x is number && d.aim.y is number))
+          && d.tunnel is list && d.tunnel.size() <= 10
+          && d.revision is int && d.revision >= 1 && d.updatedAt == request.time
+          && p is list && count >= 1 && count <= 10 && validPitch(p[0], fields)
+          && (count < 2 || validPitch(p[1], fields)) && (count < 3 || validPitch(p[2], fields))
+          && (count < 4 || validPitch(p[3], fields)) && (count < 5 || validPitch(p[4], fields))
+          && (count < 6 || validPitch(p[5], fields)) && (count < 7 || validPitch(p[6], fields))
+          && (count < 8 || validPitch(p[7], fields)) && (count < 9 || validPitch(p[8], fields))
+          && (count < 10 || validPitch(p[9], fields));
+      }
+      allow get, list, delete: if ownsSandbox();
+      allow create: if request.resource.data.revision == 1 && validArsenal();
+      allow update: if request.resource.data.revision == resource.data.revision + 1 && validArsenal();
+    }
     // Current published workout only. No raw prompts or private screening data.
     match /players/{playerId}/savedWorkouts/{workoutId} {
       function playerExists() {

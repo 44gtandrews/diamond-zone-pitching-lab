@@ -1316,6 +1316,14 @@
   #view-player .tabbar .tabbtn{flex:none;white-space:nowrap;padding-inline:clamp(10px,1vw,14px);}
   #dz-arsenal-status:empty{display:none;}
   body.dz-arsenal-expanded{overflow:hidden;}
+  body:not([data-dz-role="admin"]):not([data-dz-role="pitching_coach"]) :is(#cloud-sandbox-nav,#view-sandbox){display:none!important;}
+  #view-sandbox[hidden]{display:none!important;}
+  #view-sandbox{padding-block:20px 40px;}
+  #sandbox-status:empty{display:none;}
+  @media(max-width:480px){
+    #cloud-bar nav.dz-site-tabs{gap:3px;}
+    #cloud-bar nav.dz-site-tabs .dz-site-tab{padding-inline:5px;flex:1 0 auto;}
+  }
   #view-player .tabbtn.active{
     color:#008c95;border-bottom-color:#008c95;
   }
@@ -2500,6 +2508,7 @@
     <nav class="dz-site-tabs" aria-label="Pitching Portal sections">
       <button type="button" id="cloud-directory-nav" class="dz-site-tab active">Directory</button>
       <button type="button" id="cloud-admin-nav" class="dz-site-tab" style="display:none;">Admin <span id="cloud-pending-badge" class="dz-pending-badge" style="display:none;"></span></button>
+      <button type="button" id="cloud-sandbox-nav" class="dz-site-tab" aria-controls="view-sandbox" style="display:none;">Pitch Sandbox</button>
     </nav>
     <div class="dz-session-controls"><span id="cloud-identity" title="Portal sign-in and last activity timestamps are visible to administrators."></span><button type="button" id="cloud-signout">Sign out</button></div>
   </div>
@@ -2634,6 +2643,13 @@
     </div>
   </div>
 </div>
+
+<!-- ============== STAFF PITCH SANDBOX ============== -->
+<section class="wrap" id="view-sandbox" aria-labelledby="cloud-sandbox-nav" hidden>
+  <div id="sandbox-status" class="cloud-help" role="status"></div>
+  <div id="sandbox-editor"></div>
+  <div id="sandbox-arsenal"></div>
+</section>
 
 <!-- ============== ADMIN-ONLY VIEW ============== -->
 <div id="view-admin" style="display:none;">
@@ -4167,23 +4183,29 @@ window.DZ_OPEN_CURRENT_URL=async()=>{
     showAdmin();
     return;
   }
+  if(new URLSearchParams(location.search).get('view')==='sandbox' && window.DZ_PITCH_SANDBOX?.canOpen()){
+    showSandbox();
+    return;
+  }
   const id=dzPlayerFromUrl();
   if(id)await showPlayer(id);else showHome();
 };
 window.DZ_OPEN_PLAYER=async id=>{
   if(window.DZ_ROLE==='player_parent'&&id!==window.DZ_PARENT_PLAYER_ID)return;
+  if(window.DZ_PITCH_SANDBOX?.confirmExit()===false)return;
   if(window.DZ_AT_HOME_CONFIRM_EXIT && !window.DZ_AT_HOME_CONFIRM_EXIT())return;
   const p=PLAYERS[id];
   if(!p || p.inactive===true)return;
   if(p.publicId && DZ_SIX_DIGITS.test(String(p.publicId))){
     history.pushState({},'',dzProfileUrl(p));
   }else{
-    const u=dzCleanUrl();u.searchParams.delete('player');u.hash=encodeURIComponent(id);
+    const u=dzCleanUrl();u.searchParams.delete('view');u.searchParams.delete('player');u.hash=encodeURIComponent(id);
     history.pushState({},'',u.href);
   }
   await showPlayer(id);
 };
 window.DZ_GO_HOME=()=>{
+  if(window.DZ_PITCH_SANDBOX?.confirmExit()===false)return;
   if(window.DZ_AT_HOME_CONFIRM_EXIT && !window.DZ_AT_HOME_CONFIRM_EXIT())return;
   if(window.DZ_ROLE==='player_parent'){
     window.DZ_OPEN_CURRENT_URL();
@@ -4194,6 +4216,7 @@ window.DZ_GO_HOME=()=>{
   showHome();
 };
 window.DZ_OPEN_ADMIN=()=>{
+  if(window.DZ_PITCH_SANDBOX?.confirmExit()===false)return;
   if(window.DZ_AT_HOME_CONFIRM_EXIT && !window.DZ_AT_HOME_CONFIRM_EXIT())return;
   if(!window.DZ_AUTHORIZED || !window.DZ_IS_ADMIN){
     window.DZ_GO_HOME();
@@ -4205,6 +4228,13 @@ window.DZ_OPEN_ADMIN=()=>{
 };
 document.getElementById('cloud-directory-nav').addEventListener('click',()=>window.DZ_GO_HOME());
 document.getElementById('cloud-admin-nav').addEventListener('click',()=>window.DZ_OPEN_ADMIN());
+document.getElementById('cloud-sandbox-nav').addEventListener('click',()=>{
+  if(!window.DZ_PITCH_SANDBOX?.canOpen() || !document.getElementById('view-sandbox').hidden)return;
+  if(window.DZ_AT_HOME_CONFIRM_EXIT && !window.DZ_AT_HOME_CONFIRM_EXIT())return;
+  const u=dzCleanUrl();u.hash='';u.searchParams.delete('player');u.searchParams.set('view','sandbox');
+  history.pushState({},'',u.href);
+  showSandbox();
+});
 document.querySelectorAll('.dz-admin-jump').forEach(button=>{
   button.addEventListener('click',()=>{
     document.querySelectorAll('.dz-admin-jump').forEach(btn=>btn.classList.toggle('active',btn===button));
@@ -4215,11 +4245,12 @@ document.querySelectorAll('.dz-admin-jump').forEach(button=>{
   });
 });
 function dzSetTopNav(view){
-  document.getElementById('cloud-directory-nav').classList.toggle('active',view!=='admin');
+  if(view!=='sandbox')window.DZ_PITCH_SANDBOX?.close();
+  document.getElementById('cloud-directory-nav').classList.toggle('active',view==='home'||view==='player');
   document.getElementById('cloud-admin-nav').classList.toggle('active',view==='admin');
+  document.getElementById('cloud-sandbox-nav').classList.toggle('active',view==='sandbox');
 }
-function showAdmin(){
-  if(!window.DZ_AUTHORIZED || !window.DZ_IS_ADMIN){showHome();return;}
+function dzLeavePlayer(){
   window.DZ_ARSENAL?.reset();
   window.DZ_AT_HOME_RESET?.();
   window.DZ_PITCH_COUNTS_RESET?.();
@@ -4229,6 +4260,19 @@ function showAdmin(){
   window.DZ_WEEKLY_DIRECTORY_RESET?.();
   currentPlayerId=null;
   document.getElementById('view-player').style.display='none';
+}
+function showSandbox(){
+  if(!window.DZ_PITCH_SANDBOX?.canOpen()){showHome();return;}
+  dzLeavePlayer();
+  document.getElementById('view-home').style.display='none';
+  document.getElementById('view-admin').style.display='none';
+  dzSetTopNav('sandbox');
+  void window.DZ_PITCH_SANDBOX.open();
+  window.scrollTo(0,0);
+}
+function showAdmin(){
+  if(!window.DZ_AUTHORIZED || !window.DZ_IS_ADMIN){showHome();return;}
+  dzLeavePlayer();
   document.getElementById('view-home').style.display='none';
   document.getElementById('view-admin').style.display='block';
   dzSetTopNav('admin');
@@ -4253,23 +4297,21 @@ document.querySelector('#view-home').addEventListener('click',e=>{
 document.querySelectorAll('.back-link').forEach(a=>a.addEventListener('click',e=>{
   e.preventDefault();window.DZ_GO_HOME();
 }));
-window.addEventListener('popstate',()=>window.DZ_OPEN_CURRENT_URL());
+window.addEventListener('popstate',()=>{
+  if(window.DZ_PITCH_SANDBOX?.confirmExit()===false){
+    history.pushState({},'',window.DZ_PITCH_SANDBOX.url());
+    return;
+  }
+  window.DZ_OPEN_CURRENT_URL();
+});
 
 function showHome(){
   if(window.DZ_ROLE==='player_parent'){
     window.DZ_OPEN_CURRENT_URL();
     return;
   }
-  window.DZ_ARSENAL?.reset();
-  window.DZ_AT_HOME_RESET?.();
-  window.DZ_PITCH_COUNTS_RESET?.();
-  window.DZ_WORKLOAD_STRENGTH_RESET?.();
-  window.DZ_WORKOUT_BUILDER_RESET?.();
-  window.DZ_SCREENING_RESET?.();
-  window.DZ_WEEKLY_DIRECTORY_RESET?.();
-  currentPlayerId = null;
+  dzLeavePlayer();
   document.getElementById('view-admin').style.display = 'none';
-  document.getElementById('view-player').style.display = 'none';
   document.getElementById('view-home').style.display = 'block';
   dzSetTopNav('home');
   dzSetDirectoryLoading(true);
@@ -4485,6 +4527,7 @@ if(location.search.includes('source=')) history.replaceState({},'',dzCleanUrl().
 <script src="./directory-weekly-counts.js"></script>
 <script src="./registration-policy.js"></script>
 <script src="./arsenal.js"></script>
+<script src="./pitch-sandbox.js"></script>
 <script src="./cloud.js"></script>
 <script>
 (() => {

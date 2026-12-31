@@ -15,6 +15,7 @@ assert.ok(html.includes('window.DZ_ARSENAL?.ready(player)'));
 assert.ok(fs.readFileSync('cloud.js','utf8').includes('window.DZ_ARSENAL?.reset()'));
 assert.ok(fs.readFileSync('prepare-firebase-hosting.sh','utf8').includes('arsenal.js arsenal.css'));
 require('./arsenal-smoke.test.js');
+require('./pitch-sandbox-smoke.test.js');
 assert.match(bar,/data-tab="at-home" id="tab-at-home-btn" style="display:none;"/);
 assert.match(bar,/data-tab="evaluation" id="tab-evaluation-btn" style="display:none;"/);
 assert.match(bar,/data-tab="pitchlog" id="tab-pitchlog-btn" style="display:none;"/);

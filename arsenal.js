@@ -1,5 +1,5 @@
-/* DZ Arsenal. All pitch data comes from the current, authorized profile.
-   No external services, extra player reads, writes or persistent viewer state. */
+/* DZ Arsenal. Profile data and synthetic pitches enter through separate
+   adapters. Both use the same flight solver, cameras and playback controls. */
 (function(){
 'use strict';
 function eligible(authorized,role,linkedId,player,id){
@@ -337,7 +337,7 @@ const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
 const host=document.getElementById('dz-arsenal');
 const status=document.getElementById('dz-arsenal-status');
-const root=host.attachShadow({mode:'open'});
+const profileRoot=host.attachShadow({mode:'open'});
 let profile=null,pending=false,dispose=null,generation=0;
 function canView(id){
  return eligible(window.DZ_AUTHORIZED,window.DZ_ROLE,window.DZ_PARENT_PLAYER_ID,profile,id) &&
@@ -347,7 +347,7 @@ function close(){
  generation++;
  pending=false;
  dispose?.();dispose=null;
- root.replaceChildren();status.textContent='';
+ profileRoot.replaceChildren();status.textContent='';
 }
 function reset(){
  close();profile=null;
@@ -377,17 +377,24 @@ async function open(id){
   await window.DZ_SESSIONS_DB.collection('arsenalAccess').doc(id).get({source:'server'});
   if(!active())return;
   status.textContent='';
-  dispose=mount(profile,active);
+  dispose=mount(profileRoot,active,profile).dispose;
   panel.scrollIntoView({block:'start',behavior:'instant'});
  }catch(error){console.warn("Arsenal could not open:",error?.code||error?.name);denied(error)}
  finally{if(token===generation)pending=false;}
 }
-window.DZ_ARSENAL=Object.freeze({ready,open,close,reset,canView});
+// The sandbox has its own shadow root and lifecycle. It never needs a player,
+// a performance window, an Arsenal access probe or a TrackMan session.
+function mountSandbox(root,active,draft,onLayout){
+ if(!window.DZ_PITCH_SANDBOX?.canOpen()||!active())return;
+ return mount(root,active,null,{draft,onLayout});
+}
+window.DZ_ARSENAL=Object.freeze({ready,open,close,reset,canView,mountSandbox});
 
-function mount(player,active){
+function mount(root,active,player,sandbox=null){
+const host=root.host;
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=release4">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=sandbox1">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
@@ -503,7 +510,8 @@ const {sin,cos,PI,abs,min,max}=Math, white='#f1f7fa',ice='#b4c9d6',teal='#48dfcd
 let pitches=[],releaseX,releaseY,hand,L,flat=false,shared,sharedNote;
 let tunneling=false,sequence=false,slot=0,pair=[],paths=[];
 let compareSlots=[0,1],speed=6,gap=2.5,previewing=false;
-let mound=moundDistance(player),rubber=mound-PLATE_FT;
+let mound=sandbox?sandbox.draft.mound:moundDistance(player),rubber=mound-PLATE_FT;
+if(sandbox)$('moundChoice').parentElement.hidden=true;
 $('moundChoice').value=String(mound);
 $('moundChoice').onchange=$('customMound').onchange=()=>{
  const custom=$('moundChoice').value==='custom';
@@ -1162,16 +1170,16 @@ function throwsFor(base){
 }
 function pitchMenu(){
  const p=selected(),menu=$('throwChoice');
- const options=p&&!flat?throwsFor(pitches.find(a=>a.id===p.id)):[];
+ const options=player&&p&&!flat?throwsFor(pitches.find(a=>a.id===p.id)):[];
  $('throwLabel').hidden=!options.length;
  $('throwTitle').textContent=tunneling?'Pitch '+(slot+1)+' source':'Solo pitch';
  if(options.length){
   menu.replaceChildren(new Option('Pitch type average',''),...options.map(t=>new Option(t.throwLabel,String(t.throwIndex))));
   menu.value=p.throwIndex==null?'':String(p.throwIndex);
  }
- $('inputs').hidden=!p||flat;
+ $('inputs').hidden=!player||!p||flat;
  $('inputs').open=false;
- if(p)fillInputs(p);
+ if(player&&p)fillInputs(p);
 }
 $('throwChoice').onchange=()=>{
  stop();
@@ -1202,6 +1210,7 @@ function restoreData(){
  stop();phase=1.2;
  if(tunneling)pair[slot].manual=false;
  else manualAim=false;
+ layoutChanged();
  buildFlights();if(tunneling){metrics();previewSlot()}
  displayTarget();paint();
 }
@@ -1276,7 +1285,7 @@ function buildFlights(){
  const calibration=paths.filter(f=>f.source!=='Modeled');
  const source=calibration.length?' Drag estimated using '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
- $('modelNote').textContent='The model includes gravity, drag and measured movement. Shoulder tilt is estimated.'+source+
+ $('modelNote').textContent='The model includes gravity, drag and '+(sandbox?'custom':'measured')+' movement. Shoulder tilt is estimated.'+source+
   (tunneling?items.length===1?' Drag the marker to set the plate crossing.':' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' The no-spin guide follows the release direction with gravity over the same flight time. HB and IVB show the final offset from that aim point. Use Side for a level view.');
  const chips=paths.map((f,j)=>{
@@ -1457,7 +1466,7 @@ canvas.addEventListener('keydown',e=>{
 function select(list){
  if(!list.length||tunneling)return;
  if(list.length!==current.length||list.some((p,j)=>p!==current[j])){
-  pair=[];individual=null;manualAim=false;
+  pair=[];individual=null;if(!sandbox)manualAim=false;
  }
  current=list;pitchMenu();buildFlights();displayTarget();
  for(let p of pitches){
@@ -1489,10 +1498,19 @@ function choices(){
 }
 }
 $('full').onclick=()=>select(pitches.slice());
+// Save only deliberate aim and slot changes, never camera/animation state.
+function layoutChanged(){
+ if(!sandbox)return;
+ if(!tunneling){sandbox.onLayout({aim:manualAim?{...aim}:null});return;}
+ sandbox.onLayout({tunnel:pair.map(p=>({
+  key:p.id,manual:p.manual,...(p.manual?p.target:p.fallback)
+ }))});
+}
 function setTarget(h,v){
  const point=tunneling?pair[slot].target:aim;
  if(tunneling)pair[slot].manual=true;else manualAim=true;
  point.x=min(bounds.x,max(-bounds.x,Math.round(h*2)/2));point.y=min(bounds.y,max(-bounds.y,Math.round(v*2)/2));
+ layoutChanged();
  buildFlights();
  if(tunneling){metrics();previewSlot()}
  displayTarget();paint()
@@ -1600,7 +1618,8 @@ function drawPlot(){
  svg+='<text x="420" y="604">Horizontal break (in) · Pitcher’s view</text>';
  for(const p of current){
  const a=x(p.h),b=y(p.i),k=p.h<0?-1:1;
- svg+='<g><title>'+p.name+' · '+num(p.v)+' mph · IVB '+signed(p.i)+' · HB '+signed(p.h)+'</title><circle cx="'+a+'" cy="'+b+'" r="10" stroke="#07151d" stroke-width="3" fill="'+p.col+'"/><text style="fill:'+p.col+';text-anchor:'+(k<0?'end':'start')+';font-weight:700" x="'+(a+k*17)+'" y="'+(b+5)+'">'+p.name+'</text></g>';
+ const name=dzEscapeText(p.name);
+ svg+='<g><title>'+name+' · '+num(p.v)+' mph · IVB '+signed(p.i)+' · HB '+signed(p.h)+'</title><circle cx="'+a+'" cy="'+b+'" r="10" stroke="#07151d" stroke-width="3" fill="'+p.col+'"/><text style="fill:'+p.col+';text-anchor:'+(k<0?'end':'start')+';font-weight:700" x="'+(a+k*17)+'" y="'+(b+5)+'">'+name+'</text></g>';
  }
  $('plot').innerHTML=svg+'</svg>';
 }
@@ -1700,13 +1719,22 @@ function updateComparisons(){
  }
 }
 function editOrder(j,focus='slot'){
- stop();previewing=false;phase=1.2;slot=j;updatePair();
+ stop();previewing=false;phase=1.2;slot=j;layoutChanged();updatePair();
  const rows=$('slots'),el=$(focus+j);
  el.focus({preventScroll:true});
  const r=el.getBoundingClientRect(),box=rows.getBoundingClientRect();
  rows.scrollTop+=max(0,r.bottom-box.bottom)+min(0,r.top-box.top);
 }
 function initializePair(){
+ if(sandbox?.draft.tunnel.length && current.length===pitches.length){
+  pair=sandbox.draft.tunnel.map(({key,x,y,manual})=>{
+   const item=makeSlot(pitches.find(p=>p.id===key),manual?{x:0,y:0}:{x,y});
+   if(manual){item.manual=true;item.target={x,y};}
+   return item;
+  });
+  slot=0;compareSlots=pair.length>1?[0,1]:[];
+  return;
+ }
  if(current.length===1){
   const pitch=individual||current[0];
   pair=[makeSlot(pitch,{x:0,y:0})];
@@ -1777,8 +1805,8 @@ function displayMode(isFlat,compare=false){
   select(current);
  }
 }
-const period=document.getElementById('dz-session-period');
-const periodStatus=document.getElementById('dz-session-status');
+const period=player&&document.getElementById('dz-session-period');
+const periodStatus=player&&document.getElementById('dz-session-status');
 function refresh(){
  if(!active())return;
  stop();
@@ -1789,10 +1817,7 @@ function refresh(){
   ...observations(p)
  })):null;
  const data=flightData(original,types,window.DZ_MOVEMENT_SCREENING?.effectiveHand(player),slices,player);
- data.mound=mound;
- for(const p of data.pitches)p.release.mound=mound;
- ({pitches,hand,releaseX,releaseY}=data);
- L=releaseDistance(data.extension,mound);shared=data;pair=[];individual=null;manualAim=false;throwCache.clear();
+ pair=[];individual=null;manualAim=false;throwCache.clear();
  const showPeriod=player.dataType==='aggregate'&&!!player._periodView;
  $('window').hidden=!showPeriod;
  if(showPeriod){
@@ -1801,23 +1826,55 @@ function refresh(){
  }
  $('scope').textContent=player.dataType==='raw'?'Pitch log · grouped by current pitch type':
   dzNoTrackman(player)?'':periodStatus.textContent;
+ $('empty').textContent=dzNoTrackman(player)?'Arsenal will appear here after the first TrackMan report.':
+  !original.length?'No visible pitches in this window. Try another timeframe or check the pitch types on Overview.':
+  'No pitches have usable velocity, IVB and horizontal break in this window.';
+ setPitches(data);
+}
+function refreshSandbox(draft){
+ if(!sandbox||!active())return;
+ const types=draft.pitches.map(({key,name,color})=>({key,name,color}));
+ const data=flightData(draft.pitches,types,draft.hand);
+ sandbox.draft=draft;
+ mound=draft.mound;rubber=mound-PLATE_FT;
+ manualAim=!!draft.aim;
+ Object.assign(aim,draft.aim||{x:0,y:0});
+ setPitches(data);
+}
+function setPitches(data){
+ stop();
+ const previous=pitches,oldHand=hand;
+ const editing=sandbox&&previous.length>0;
+ data.mound=mound;
+ for(const p of data.pitches)p.release.mound=mound;
+ ({pitches,hand,releaseX,releaseY}=data);
+ L=releaseDistance(data.extension,mound);shared=data;
  $('empty').hidden=!!pitches.length;
  $('visuals').hidden=!pitches.length;
  $('notes').hidden=!pitches.length;
  $('expand').hidden=!pitches.length;
- $('empty').textContent=dzNoTrackman(player)?'Arsenal will appear here after the first TrackMan report.':
-  !original.length?'No visible pitches in this window. Try another timeframe or check the pitch types on Overview.':
-  'No pitches have usable velocity, IVB and horizontal break in this window.';
  $('omitted').textContent=data.omitted.length?'Incomplete or out-of-range measurements for '+data.omitted.join(', ')+'.':'';
  const release=(hand===1?'RHP':'LHP')+' · '+releaseY.toFixed(2)+' ft high · '+Math.abs(releaseX).toFixed(2)+' ft '+(hand>0?'right':'left')+' · '+data.extension.toFixed(2)+' ft extension';
- sharedNote='Pitch-specific release · profile average: '+release+(data.estimates.length?' · Estimated '+data.estimates.join(', '):'');
- current=pitches.slice();phase=1.2;
+ sharedNote=sandbox?'':('Pitch-specific release · profile average: '+release+(data.estimates.length?' · Estimated '+data.estimates.join(', '):''));
+ if(editing){
+  // Replace all pitch objects (including cached flights) but keep the coach's
+  // camera, selected pitches, repeated slots and manually dragged locations.
+  const next=p=>pitches.find(q=>q.id===p.id);
+  current=current.map(next).filter(Boolean);
+  if(!current.length||pitches.some(q=>!previous.some(p=>p.id===q.id)))current=pitches.slice();
+  if(pair.some(p=>!next(p)))pair=[];
+  else{
+   const point=({x,y})=>({x:oldHand===hand?x:-x,y});
+   pair=pair.map(p=>({...makeSlot(next(p),point(p.fallback)),manual:p.manual,target:point(p.target)}));
+  }
+ }else current=pitches.slice();
+ phase=1.2;
  if(!current.length){paths=[];$('choices').replaceChildren();$('plot').replaceChildren();return}
- if(mode!=='free')usePreset(mode);
+ if(mode!=='free'&&(!editing||oldHand!==hand))usePreset(mode);
  activeView();choices();displayMode(flat,tunneling);
 }
 $('period').onchange=()=>{
- if(!active()||!player._periodView)return;
+ if(!active()||!player?._periodView)return;
  period.value=$('period').value;
  period.dispatchEvent(new Event('change'));
  refresh();
@@ -1849,12 +1906,12 @@ document.addEventListener('keydown',e=>{
  }
 },{signal});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint()}},{signal});
-refresh();
-document.fonts.ready.then(()=>{if(active())paint()});
-return ()=>{
+if(sandbox)refreshSandbox(sandbox.draft);else refresh();
+document.fonts.ready.then(()=>{if(!signal.aborted&&active())paint()});
+return {update:refreshSandbox,dispose(){
  stop();cleanup.abort();pointers.clear();
  if(root.fullscreenElement===block)document.exitFullscreen().catch(()=>{});
  expanded(false);
-};
+}};
 }
 })();

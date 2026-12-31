@@ -1,3 +1,11 @@
+# Pitch Sandbox
+
+Approved admins and pitching coaches can open **Pitch Sandbox** from the top navigation or [open the sandbox directly](https://dzpitchingportal.app/?view=sandbox). Each account has its own library. **Save arsenal** updates the current arsenal. **Save a copy** creates an independent variant. The most recently saved arsenal opens first.
+
+Start with the sample mix, then add, duplicate or remove pitches. Each arsenal supports 1–10 pitches, including multiple versions of the same pitch type. The sandbox uses the profile Arsenal renderer and solver. HB and IVB are in inches. Release dimensions and plate measurements are in feet. Horizontal measurements are positive to the pitcher's right. Switching hands mirrors horizontal inputs and targets. Spin rate and axis are reference values because the solver already takes movement directly from HB and IVB.
+
+Arsenals include the mound distance, pitches, shared aim and edited tunnel slots. Camera, playback and solo selections are temporary. Firestore stores each arsenal at `pitchSandboxes/{uid}/arsenals/{arsenalId}`. The rules require an approved role and a matching Firebase UID for every operation. Saves and deletions check the revision in a transaction. Player imports, sessions, backups and restores never include sandbox data.
+
 # Rolling profile views and independent training sessions — October 23, 2026
 
 ## Confirmed default behavior

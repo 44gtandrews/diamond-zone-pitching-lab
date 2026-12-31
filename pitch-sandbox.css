@@ -1,0 +1,116 @@
+:host{
+ display:block;color-scheme:dark;font:14px/1.4 Inter,system-ui,sans-serif;color:#eff8fc;
+ --line:#2d4853;--muted:#a7bfc7;--teal:#63e1db;font-variant-numeric:tabular-nums
+}
+*{box-sizing:border-box}
+fieldset{margin:0;padding:0;border:0;min-width:0}
+h1{font:700 32px/1.1 "Barlow Condensed",Inter,sans-serif;letter-spacing:.03em;text-transform:uppercase;margin:0}
+p{font-size:12px;color:var(--muted);margin:0}
+header,.settings,.library,.actions,.strip,#pitches,.swatch,.pitchActions,.foot{display:flex;gap:9px;align-items:center}
+header,.foot{justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+header p{margin-top:4px}
+.library,.settings{align-items:end}
+label{display:grid;gap:5px;min-width:0;font-size:12px;font-weight:650;color:#c1d6dc}
+small{font-size:11px;font-weight:500;color:var(--muted)}
+button,select,input{
+ min-width:0;border-radius:6px;border:1px solid #36535e;background:#0a171e;
+ padding:7px 10px;color:#f1f8fa;font:550 14px Inter,system-ui,sans-serif;height:37px
+}
+input,select{width:100%}
+button,select{cursor:pointer;background:#172d36;font-size:13px;font-weight:650}
+button{white-space:nowrap}
+button:hover:enabled,select:hover:enabled{border-color:#70a4b1;background:#1e3a45}
+button:disabled,select:disabled{cursor:default;opacity:.55}
+:is(button,input,select,summary):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+input:invalid{border-color:#ee9961}
+.library label{width:clamp(200px,23vw,320px)}
+.settings{margin:16px 0;gap:12px}
+.settings .title{flex:1}
+#hand{width:93px}
+#mound{width:104px}
+#save{background:#00838c;border-color:#1d9ca5;color:white}
+#save:hover{background:#006e77}
+button.danger{color:#ffa9a8}
+section{background:#101d24;border:1px solid var(--line);border-radius:11px;padding:0 14px}
+.strip{border-bottom:1px solid var(--line);justify-content:space-between}
+#pitches{flex-wrap:wrap;gap:0 10px;min-width:0}
+#pitches button{
+ background:none;border:0;border-bottom:3px solid transparent;border-radius:0;
+ height:auto;min-height:46px;padding:8px;color:var(--muted);white-space:normal;overflow-wrap:anywhere;
+ text-align:left;min-width:0;max-width:100%
+}
+#pitches button:before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--pitch);margin-right:7px}
+#pitches button[aria-pressed=true]{border-color:var(--pitch);color:white;background:#1c313b}
+#add{color:var(--teal);width:124px;flex:none;height:32px}
+.fields{display:grid;grid-template-columns:minmax(160px,2fr) repeat(6,minmax(0,1fr));gap:10px;margin-top:12px}
+.swatch{gap:6px}
+#color{flex:none;width:36px;height:37px;padding:3px;cursor:pointer}
+#color::-webkit-color-swatch-wrapper{padding:0}
+#color::-webkit-color-swatch{border:0;border-radius:4px}
+.pitchTools{position:relative;padding:7px 0}
+.pitchActions{position:absolute;right:0;top:7px}
+.pitchActions button{border:0;background:none;font-size:12px;padding:6px;height:32px}
+summary{cursor:pointer;width:max-content;font-size:12px;line-height:32px;color:var(--teal);font-weight:650}
+details[open]{border-top:1px solid var(--line);padding-bottom:7px}
+details .fields{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:6px 9px}
+.foot{margin:7px 1px 16px}
+#result{font-weight:650;color:var(--teal);overflow-wrap:anywhere}
+#result.warning{color:#ffbe81}
+.heading{display:grid;align-items:center;grid-template-columns:auto auto;gap:0 12px}
+.heading p{grid-column:1/-1}
+#toggle{background:none;justify-self:end;font-size:12px;color:var(--teal);height:30px}
+#summary,.compact #privacy,.compact .library,.compact .foot p:first-child{display:none}
+.compact #summary{display:block;overflow-wrap:anywhere}
+.compact .heading{width:100%;grid-template-columns:minmax(0,1fr) auto}
+.compact .foot{margin:4px 0 0}
+.compact #toggle{background:#13727c;color:white}
+.pitchName{display:grid;gap:5px}
+.fields label{align-content:end}
+@media(max-width:940px){
+ .settings{display:grid;grid-template-columns:1fr auto auto}
+ .actions{grid-column:1/-1}
+ .fields{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .pitchName{grid-column:span 2}
+ .fields>label:nth-child(2){grid-column:span 2}
+ .fields>label:nth-child(n+5){grid-column:span 2}
+ details .fields>label{grid-column:auto}
+ .foot{gap:4px}
+}
+@media(max-width:700px){
+ h1{font-size:27px}
+ .settings{gap:9px;margin:12px 0}
+ .library,.library label{width:100%}
+ .library label{flex:1}
+ button,select{min-height:38px;padding-inline:8px;font-size:12px}
+ input{font-size:16px;height:40px;padding:7px}
+ .heading{width:100%;grid-template-columns:minmax(0,1fr) auto}
+ .fields label>span:first-child{line-height:1.25}
+ #hand{width:74px}
+ #mound{width:90px}
+ #hand,#saved{font-size:15px;height:40px}
+ .actions button{flex:auto}
+ section{padding-inline:10px}
+ .fields,details .fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .fields>label:nth-child(n+2){grid-column:auto}
+ .pitchName{grid-column:1/-1}
+ .strip{align-items:start;gap:4px;flex-wrap:wrap;padding-block:6px}
+ #pitches{gap:4px}
+ #pitches button{min-height:36px;padding:5px 6px}
+ #add{min-height:34px}
+ .pitchActions{gap:1px}
+ .pitchActions button{min-height:32px;font-size:11px;padding-inline:4px}
+ .foot p{font-size:11px}
+}
+@media(max-width:440px){
+ .settings{grid-template-columns:minmax(0,1fr) 70px 90px;gap:8px}
+ #hand,#mound{width:100%}
+ .actions{gap:6px}
+ details .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #pitches button{font-size:12px}
+}
+@media(max-width:375px){
+ .settings{grid-template-columns:1fr 1fr}
+ .title{grid-column:1/-1}
+ .pitchActions{position:static;justify-content:space-between}
+ .actions button{padding-inline:4px}
+}

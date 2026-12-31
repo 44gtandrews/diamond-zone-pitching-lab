@@ -86,6 +86,54 @@ async function main(){
    await assertFails(promise);cases++;console.log('PASS deny: '+label);
   }
 
+  // The personal library is independent of team permissions and player paths.
+  const {starter,newPitch}=require('../pitch-sandbox.js');
+  const sandboxes=(db,uid)=>collection(db,'pitchSandboxes',uid,'arsenals');
+  const saved=(db,uid)=>doc(sandboxes(db,uid),'practice');
+  const setup={...starter(),revision:1,updatedAt:serverTimestamp()};
+  const full={...setup,pitches:Array.from({length:10},(_,i)=>newPitch(i,'p'+(i+1),'R'))};
+  const own=saved(pitching,'pitching-uid');
+  await success('pitching coach lists empty sandbox',getDocs(sandboxes(pitching,'pitching-uid')));
+  await success('pitching coach saves own arsenal',setDoc(own,setup));
+  await success('admin saves full ten-pitch arsenal',setDoc(saved(admin,'admin-uid'),full));
+  await success('pitching staff updates all ten pitches with aim and tunnel',setDoc(own,{
+   ...full,revision:2,aim:{x:4,y:5},tunnel:full.pitches.map(p=>({key:p.key,x:1,y:0,manual:true}))
+  }));
+  await success('admin lists own arsenals',getDocs(sandboxes(admin,'admin-uid')));
+  await success('coach gets own arsenal',getDoc(own));
+  await success('coach revises and positions pitches',updateDoc(own,{
+   revision:3,aim:{x:3,y:-4},tunnel:[{key:'p1',x:7,y:10,manual:true}],updatedAt:serverTimestamp()
+  }));
+  await denied('stale arsenal revision',updateDoc(own,{revision:2,updatedAt:serverTimestamp()}));
+  await denied('pitching coach lists another library',getDocs(sandboxes(pitching,'admin-uid')));
+  await denied('admin reads another library',getDoc(saved(admin,'pitching-uid')));
+  await denied('admin deletes another arsenal',deleteDoc(saved(admin,'pitching-uid')));
+  await denied('pitching coach edits another arsenal',updateDoc(saved(pitching,'admin-uid'),{revision:2,updatedAt:serverTimestamp()}));
+  await denied('pitching coach creates in another library',setDoc(saved(pitching,'other'),setup));
+  for(const [db,uid] of [[coach,'coach-uid'],[parentA,'parent-a-uid'],[unverified,'unverified-uid'],
+     [pending,'pending-uid'],[anonymous,'anonymous'],[auth('admin-uid','admin@example.test',false),'admin-uid']]){
+   await denied(uid+' cannot list sandbox',getDocs(sandboxes(db,uid)));
+   await denied(uid+' cannot open sandbox',getDoc(saved(db,uid)));
+   await denied(uid+' cannot save an arsenal',setDoc(saved(db,uid),setup));
+   await denied(uid+' cannot delete an arsenal',deleteDoc(saved(db,uid)));
+  }
+  for(const [message,patch] of [
+   ['unknown player field',{playerId:'player-a'}],['no pitches',{pitches:[]}],
+   ['11 pitches',{pitches:[...full.pitches,full.pitches[0]]}],
+   ['invalid pitch color',{pitches:[{...setup.pitches[0],color:'invalid'}]}],
+   ['out-of-range velocity',{pitches:[{...setup.pitches[0],velo:121}]}],
+   ['invalid mound',{mound:5}],['invalid hand',{hand:'B'}],['wrong timestamp',{updatedAt:null}]
+  ])await denied('invalid sandbox: '+message,updateDoc(own,{revision:4,updatedAt:serverTimestamp(),...patch}));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(doc(c.firestore(),'allowlist','pitcher@example.test'),{active:false}));
+  await denied('deactivated owner cannot read',getDoc(own));
+  await denied('deactivated owner cannot edit',updateDoc(own,{revision:4,updatedAt:serverTimestamp()}));
+  await denied('deactivated owner cannot delete',deleteDoc(own));
+  await env.withSecurityRulesDisabled(async c=>updateDoc(doc(c.firestore(),'allowlist','pitcher@example.test'),{active:true}));
+  await success('pitching coach deletes own arsenal',deleteDoc(own));
+  await success('admin deletes own arsenal',deleteDoc(saved(admin,'admin-uid')));
+  assert.equal((await getDoc(doc(admin,'players','player-a'))).data().pitches.length,1);
+  assert.equal((await getDocs(collection(admin,'players','player-a','sessions'))).size,1);
+
   const arsenal=(db,id='player-a')=>doc(db,'arsenalAccess',id);
   await success('admin opens Arsenal',getDoc(arsenal(admin)));
   await success('pitching coach opens Arsenal',getDoc(arsenal(pitching)));

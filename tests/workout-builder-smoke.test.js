@@ -24,7 +24,11 @@ const html=fs.readFileSync('index.html','utf8'),cloud=fs.readFileSync('cloud.js'
 assert.ok(html.includes('data-tab="workout-builder" id="tab-workout-builder-btn" style="display:none;"'));
 assert.ok(html.includes('id="panel-workout-builder"'));
 assert.ok(html.includes('window.DZ_WORKOUT_BUILDER_ON_PLAYER?.(player)'));
-assert.equal(html.split('window.DZ_WORKOUT_BUILDER_RESET?.();').length-1,2);
+// All three destinations share profile cleanup, including the unsaved workout.
+assert.ok(html.split('function dzLeavePlayer(){')[1].split('\n}')[0].includes('window.DZ_WORKOUT_BUILDER_RESET?.();'));
+for(const view of ['showHome','showAdmin','showSandbox']){
+ assert.ok(html.split('function '+view+'(){')[1].split('\n}')[0].includes('dzLeavePlayer();'),view+' must clear the workout');
+}
 assert.ok(cloud.includes('window.DZ_WORKOUT_BUILDER_RESET?.();'));
 assert.ok(html.includes("if(btn.dataset.tab==='workout-builder' && !window.DZ_WORKOUT_BUILDER_CAN_VIEW?.(currentPlayerId))return;"));
 assert.ok(source.includes('window.DZ_AUTHORIZED===true&&allowedRole(window.DZ_ROLE)'));
