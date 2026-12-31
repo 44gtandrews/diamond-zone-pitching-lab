@@ -15,6 +15,8 @@ The close-up shows the pitcher's view. Use **1/30 speed** or drag the timeline t
 
 Changing release height or side moves the pitcher and adjusts body lean, arm slot and stance. The arm segments and shoulder-to-hand reach stay fixed. In a multi-pitch view the body follows the visible pitch being edited, the selected tunnel slot or the current throw in a sequence. Use **Solo** to see one release. The pose is an estimate from a single release point, so it cannot establish the pitcher's actual mechanics.
 
+In **Pitch Tunneling → Sequence**, every pitch uses a white ball outline and trail in flight. The pitch name and its assigned color appear at the plate. **Overlay** keeps the original colors throughout.
+
 Arsenals include the mound distance, pitches, shared aim and edited tunnel slots. Camera, playback and solo selections are temporary. Firestore stores each arsenal at `pitchSandboxes/{uid}/arsenals/{arsenalId}`. The rules require an approved role and a matching Firebase UID for every operation. Saves and deletions check the revision in a transaction. Player imports, sessions, backups and restores never include sandbox data.
 
 # Rolling profile views and independent training sessions — October 23, 2026

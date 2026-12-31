@@ -55,7 +55,7 @@ console.log('Arsenal smoke tests passed: eligible profiles, role checks, signed 
 
 // Tunneling uses chosen plate crossings and pitch-specific releases.
 // Compare paths at the same distance even when flight times differ.
-const {trajectory,comparison,playback}=require('../arsenal.js');
+const {trajectory,comparison,playback,flightColor}=require('../arsenal.js');
 const near=(value,expected)=>assert.ok(Math.abs(value-expected)<1e-8,value+' vs '+expected);
 const model=flightData([fb,{...sl,ext:5.5}],types,'L');
 const [f,s]=model.pitches;
@@ -160,7 +160,7 @@ near(bySpeed.speedAt(0),f.v);
 console.log('Youth mound, extension, tracked pitch, physical speed integration, plate time and calibration checks passed.');
 
 const many=[first,second,twin,down,byTime,first,second,down,first,bySpeed];
-for(const speed of [1,3,6,10])for(const gap of [1.5,2.5,4,6]){
+for(const speed of [1,3,6,10,30])for(const gap of [1.5,2.5,4,6]){
  const frame=progress=>playback(many,true,progress,speed,gap);
  const {starts,total}=frame(0);
  near(total*speed,many.reduce((sum,p)=>sum+p.seconds*speed,0)+gap*(many.length-1));
@@ -168,9 +168,17 @@ for(const speed of [1,3,6,10])for(const gap of [1.5,2.5,4,6]){
   const middle=frame((starts[i]+p.seconds/2)/total);
   assert.equal(middle.slot,i);near(middle.local,.5);
   assert.equal(middle.visible.length,1);assert.equal(middle.visible[0],p);
+  const crossing=(starts[i]+p.seconds)/total;
+  const tick=1e-6/total;
+  assert.equal(flightColor(middle,p.p),'#ffffff');
+  assert.equal(flightColor(frame(crossing-tick),p.p),'#ffffff');
+  assert.equal(flightColor(frame(crossing),p.p),p.p.col);
+  assert.equal(flightColor(frame(crossing+tick),p.p),p.p.col);
+  assert.equal(flightColor(frame(crossing-tick),p.p),'#ffffff');
   if(i===many.length-1)continue;
   const during=frame((starts[i]+p.seconds+.45*gap/speed)/total);
   assert.equal(during.slot,i);assert.equal(during.waiting,true);
+  assert.equal(flightColor(during,p.p),p.p.col);
   near(during.remaining,.55*gap);
   near((starts[i+1]-starts[i]-p.seconds)*speed,gap);
  }
@@ -178,8 +186,12 @@ for(const speed of [1,3,6,10])for(const gap of [1.5,2.5,4,6]){
  near(frame(1).local,1);
  const all=playback(many,false,.5,speed,gap);
  assert.equal(all.visible.length,10);
+ assert.equal(flightColor(all,first.p),first.p.col);
+ assert.equal(flightColor(playback([first],true,.1,speed,gap),first.p),first.p.col);
  near(all.total,Math.max(...many.map(p=>p.seconds)));
 }
+assert.equal(flightColor(playback(many,true,0),first.p),'#ffffff');
+assert.equal(flightColor(playback(many,true,1),bySpeed.p),bySpeed.p.col);
 console.log('Ten-pitch timelines, real-time gaps, separate arrival clocks and simultaneous overlays passed.');
 
 // Two low slots generated independently in time with DOP853, then inverted

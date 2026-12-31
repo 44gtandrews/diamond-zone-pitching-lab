@@ -377,8 +377,12 @@ function playback(paths,sequence,progress,speed=1,gap=2.5){
  const waiting=sequential&&slot<paths.length-1&&elapsed>=starts[slot]+seconds;
  const remaining=waiting?(starts[slot+1]-elapsed)*speed:0;
  const local=progress>=1?progress:Math.min(1.2,(elapsed-starts[slot])/seconds);
- return {total,seconds,local,slot,starts,pause,waiting,remaining,visible:sequential?[paths[slot]]:paths};
+ // Use each throw's plate crossing, including when seeking into a gap
+ // or back into flight. Leave saved colors and overlay playback alone.
+ const neutral=sequential&&progress<1&&progress<(starts[slot]+seconds)/total;
+ return {total,seconds,local,slot,starts,pause,waiting,remaining,neutral,visible:sequential?[paths[slot]]:paths};
 }
+const flightColor=(frame,p)=>frame.neutral?'#ffffff':p.col;
 
 // One continuous seam on the unit sphere. Two samples per stitch allow
 // the inset to show individual stitches while the field uses a coarser arc.
@@ -517,7 +521,7 @@ function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
  return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,rotation,spinVector,seam,pitcherPose};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,clockAxis,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -735,19 +739,19 @@ function dot(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,2*PI);ctx.fillStyle=c;ctx.
 function rect(x,y,w,h,c,r=0){ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);ctx.fillStyle=c;ctx.fill()}
 const Y=ZONE_Y;
 function pos(p,t,ref=false){return p.flight.at(t,ref)}
-function baseball(c,x,y,r,p,elapsed,...view){
+function baseball(c,x,y,r,p,color,elapsed,...view){
  const grad=c.createRadialGradient(x-r*.32,y-r*.4,.1,x,y,r);
  grad.addColorStop(0,'#fffef4');grad.addColorStop(.56,'#eeeade');
  grad.addColorStop(.86,'#bdc2c1');grad.addColorStop(1,'#83949e');
  c.beginPath();c.arc(x,y,r,0,2*PI);
  c.fillStyle=grad;c.fill();
- c.strokeStyle=p.col;c.lineWidth=r<14?2.4:1.8;c.stroke();
+ c.strokeStyle=color;c.lineWidth=r<14?2.4:1.8;c.stroke();
  seams(c,x,y,r,p,elapsed,...view);
 }
 function sphere([x,y,s],color,ghost,p,elapsed,...view){
  const r=Math.max(['rhb','lhb'].includes(baseMode)?1.2:7,s*.121);
  if(!ghost&&p.spin!=null){
-  baseball(ctx,x,y,r,p,elapsed,...view);
+  baseball(ctx,x,y,r,p,color,elapsed,...view);
   return;
  }
  let grad=ctx.createRadialGradient(x-r*.3,y-r*.4,.1,x,y,r);
@@ -1178,14 +1182,14 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  if(mode==='side'){
   for(const p of list){
    const start=pos(p,0);
-   line([start,[start[0],start[1],0]],tunneling?p.col+'88':'#93b5c580',1.6,null,[7,9]);
+   line([start,[start[0],start[1],0]],tunneling?flightColor(frame,p)+'88':'#93b5c580',1.6,null,[7,9]);
   }
  }
- const finish=ease((phase-.98)/.135);
+ const finish=frame.neutral?0:ease((phase-.98)/.135);
  let balls=[];
  const reference=fastest;
  for(const ghost of (showNoSpin?[true,false]:[false]))for(const p of (ghost?[reference]:list)){
-  const a=ghost?sat(f/p.flight.referenceSeconds):at(p),col=ghost?'#e2ebf2':p.col;
+  const a=ghost?sat(f/p.flight.referenceSeconds):at(p),col=ghost?'#e2ebf2':flightColor(frame,p);
   const ps=Array.from({length:91},(_,j)=>pos(p,a*j/90,ghost));
   ctx.globalAlpha=(ghost ? .96 : 1)*(1-.71*finish);
   if(!ghost)line(ps,col+'25',10);
@@ -1208,7 +1212,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  }
  ctx.globalAlpha=1;
  for(let p of list){
-  if(at(p)<1||!breaks)continue;
+  if(frame.neutral||at(p)<1||!breaks)continue;
   const arrive=ease((f-duration(p))/.065);
   const a=p.flight.aim,ref=plate(a.x,a.y);
   const tip=plate(a.x+p.h*arrive,a.y+p.i*arrive);
@@ -1492,23 +1496,23 @@ function buildFlights(){
  $('speeds').replaceChildren(...chips);
 }
 const closeup=$('baseball').getContext('2d');
-let focusedPitch=sandbox?.draft.pitches[0].key,shownBall=null;
+let focusedPitch=sandbox?.draft.pitches[0].key,shownBall=null,shownNeutral=false;
 function showRotation(frame){
  const preferred=tunneling?pair[slot]:frame.visible.find(f=>f.p.id===focusedPitch)?.p;
  const f=frame.visible.find(f=>f.p===preferred&&f.p.spin!=null)??frame.visible.find(f=>f.p.spin!=null);
  $('spinView').hidden=!f;
  if(!f)return;
- const p=f.p;
- if(f!==shownBall){
-  shownBall=f;
-  $('spinName').textContent=p.name;
-  $('spinName').style.color=p.col;
+ const p=f.p,color=flightColor(frame,p);
+ if(f!==shownBall||shownNeutral!==frame.neutral){
+  shownBall=f;shownNeutral=frame.neutral;
+  $('spinName').textContent=frame.neutral?'Pitch '+(frame.slot+1):p.name;
+  $('spinName').style.color=color;
   $('spinRate').textContent=Math.round(p.spin)+' rpm'+(p.spinEff!=null?' · '+num(p.spinEff).replace(/\.0$/,'')+'% eff.':'');
   const tilt=p.axis!=null?clockLabel(p.axis):(p.h||p.i)?'≈'+clockLabel(360+Math.atan2(p.h,p.i)/radians):'';
   $('spinTilt').textContent=(tilt&&p.spin&&p.spinEff!==0?tilt+' tilt · ':'')+'Pitcher’s view';
  }
  closeup.clearRect(0,0,176,176);
- baseball(closeup,88,88,83,p,min(f.seconds,frame.local*frame.seconds));
+ baseball(closeup,88,88,83,p,color,min(f.seconds,frame.local*frame.seconds));
 }
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
@@ -1518,6 +1522,9 @@ function showSpeeds(frame){
   const el=$('speeds').children[j];
   el.hidden=frame.local>=1||elapsed>=f.seconds||(tunneling&&sequence&&j!==frame.slot);
   if(el.hidden)continue;
+  const name=frame.neutral?'Pitch '+(j+1):(tunneling?(j+1)+' · ':'')+f.p.name;
+  if(el.firstChild.textContent!==name)el.firstChild.textContent=name;
+  el.style.setProperty('--accent',flightColor(frame,f.p));
   const t=sat(elapsed/f.seconds);
   const mph=num(f.speedAt(t))+' mph';
   if(el.firstElementChild.textContent!==mph)el.firstElementChild.textContent=mph;
@@ -1533,7 +1540,7 @@ function paint(){
  showSpeeds(frame);
  showRotation(frame);
  if(tunneling){
-  const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+' · '+pair[frame.slot].name+
+  const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+(frame.neutral?'':' · '+pair[frame.slot].name)+
    (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
   if($('pairStatus').textContent!==caption)$('pairStatus').textContent=caption;
  }
