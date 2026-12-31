@@ -840,7 +840,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  const range=batter?1:74.5-37.5*ease((-ca-.5)*2);
  const eyeX=baseMode==='rhb'?2.7:-2.7;
  const cx=batter?eyeX-range*ct*sa:0;
- const cz=batter?1.5+range*ct*ca:-26.5,cy=batter?5.2-range*st:3.05;
+ const cz=batter?1.5+range*ct*ca:-26.5,cy=batter?(5+10/12)-range*st:3.05;
  function depth([x,y,z]){return range+ct*((z-cz)*ca-(x-cx)*sa)-st*(y-cy)}
  function raw([x,y,z]){
   x-=cx;z-=cz;y-=cy;
