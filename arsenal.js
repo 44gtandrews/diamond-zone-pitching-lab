@@ -323,7 +323,7 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <span class="soft" id="pairStatus"></span>
 </div>
 <nav aria-label="Playback settings">
-<div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="true">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="false">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
+<div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="false">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="true">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
 <div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin ball</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
 <div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
@@ -362,10 +362,10 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 </div>
 </div>
 <p class="soft" id="targetHelp">Drag the target or use the sliders.</p>
-<svg id="pad" viewBox="-143 -132 286 264" role="img" aria-label="Aim point from the pitcher's perspective. Use the horizontal and vertical sliders for keyboard control.">
+<svg id="pad" viewBox="-143 -132 286 264" role="img" aria-label="Aim point from the catcher's perspective. Use the horizontal and vertical sliders for keyboard control.">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#95c2d2" stroke-opacity=".13"/></pattern></defs>
 <rect width="286" height="264" x="-143" y="-132" fill="url(#grid)"/>
-<text id="aimView" x="0" y="-112" text-anchor="middle">PITCHER’S VIEW</text>
+<text id="aimView" x="0" y="-112" text-anchor="middle">CATCHER’S VIEW</text>
 <path d="M-68 -96H68V96H-68Z" stroke="#a5c8d5" stroke-width="1.6" fill="#5fbbcf" fill-opacity=".08"/><path d="M-22.667 -96V96M22.667 -96V96M-68 -32H68M-68 32H68" fill="none" stroke="#7797a8" stroke-width="1.2"/>
 <path d="M-34 107H34V114L0 123L-34 114Z" fill="#abc1ce" opacity=".7"/>
 <path id="cross" stroke="#4ee6d6" stroke-width="1.2" stroke-dasharray="3 5" opacity=".72" />
@@ -426,7 +426,8 @@ const presets={
  rhb:[175.4,4.5,'RIGHT-HANDED BATTER'],lhb:[184.6,4.5,'LEFT-HANDED BATTER'],
  side:[90,0,'LEVEL SIDE VIEW'],top:[90,90,'OVERHEAD'],wide:[39,15,'WIDE VIEW'],auto:[6.25,4.1,'AUTO ZOOM']
 };
-const cam={yaw:6.25,tilt:4.1,mag:1,x:0,y:0};
+const defaultView='catcher';
+const cam={yaw:presets[defaultView][0],tilt:presets[defaultView][1],mag:1,x:0,y:0};
 function usePreset(name){
  let [yaw,tilt]=presets[name];
  if(hand<0&&['pitcher','auto','wide'].includes(name))yaw=360-yaw;
@@ -438,7 +439,262 @@ function usePreset(name){
  }
  Object.assign(cam,{yaw,tilt,mag:1,x:0,y:0})
 }
-function draw(items,progress,mode='pitcher',breaks=true,showNoSpin=false){
+// The mound figure uses the same world coordinates and projection as the ball.
+// Build the pose only when the release changes, then reuse its shaded image
+// throughout playback, including pans and the automatic zoom to home plate.
+let pitcherModel, pitcherImage;
+function makePitcher({releaseX,releaseY,extension}){
+ const points=[],faces=[];
+ const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+ const add=(p,v,k=1)=>p.map((x,i)=>x+v[i]*k);
+ const cross=([x,y,z],[a,b,c])=>[y*c-z*b,z*a-x*c,x*b-y*a];
+ const unit=v=>{const n=Math.hypot(...v)||1;return v.map(t=>t/n)};
+ const X=[1,0,0],up=[0,1,0],Z=[0,0,1];
+ const clamp=(n,lo,hi)=>max(lo,min(hi,n));
+ // Scale the uniform, not the flight. Keep a sidearm slot from shrinking
+ // the entire torso. Local +x is the throwing side and +z is toward home.
+ const size=clamp(.8*Math.hypot(releaseY-.6,releaseX*.86)/5.43+.2*extension/5.8,.77,1.12);
+ const tip=[hand*releaseX/size,.6+(releaseY-.6)/size,5.8];
+ const shift=clamp((tip[0]-1.8)*.46,-.52,.65);
+ const world=([x,y,z])=>[hand*x*size,.6+(y-.6)*size,extension-rubber+(z-5.8)*size];
+ const ground=(x,z)=>{
+  const [wx,,wz]=world([x,0,z]);
+  return .6+(clamp(.128*(9-Math.hypot(wx,wz+rubber-1.5)),0,.83)-.6)/size;
+ };
+ const navy=0x142940,ink=0x081726,teal=0x02a7aa,deep=0x00636e,mint=0x68ebe2;
+ const white=0xf1fcff,pants=0xdee7ef,skin=0xe3a379,shade=0xb46d49,hair=0x372422;
+ const leather=0xa25328,tan=0xd78b47,lace=0x502819;
+
+ // Form a surface from elliptical cross sections. Each row is a center,
+ // two radii, and an optional color for the band above it.
+ function loft(rows,color,axis=up,across=X,n=16,stripe){
+  const rings=rows.map(([center,w,h,,direction])=>{
+   const a=unit(direction||axis),normal=cross(across,a);
+   const v=unit(Math.hypot(...normal)<.05?cross(Z,a):normal),u=cross(a,v);
+   return Array.from({length:n},(_,i)=>add(add(center,u,w*cos(i*2*PI/n)),v,h*sin(i*2*PI/n)));
+  });
+  const start=points.length;
+  for(let j=0;j<rows.length;j++){
+   for(let i=0;i<n;i++){
+    const next=(i+1)%n,k=start+j*n+i,l=start+j*n+next;
+    const along=sub(rings[min(j+1,rows.length-1)][i],rings[max(0,j-1)][i]);
+    const round=sub(rings[j][next],rings[j][(i+n-1)%n]);
+    const [nx,ny,nz]=unit(cross(along,round));
+    const key=max(0,-.61*nx+.71*ny+.35*nz);
+    const rim=max(0,.63*nx+.36*ny-.69*nz);
+    points.push([...world(rings[j][i]),.55+.51*key+.31*rim+.065*ny]);
+    if(j===0)continue;
+    const c=stripe?.(i,j)||rows[j-1][3]||color;
+    faces.push([k-n,l-n,l,c],[k-n,l,k,c]);
+   }
+  }
+  for(let i=1;i<n-1;i++){
+   const end=start+(rows.length-1)*n;
+   faces.push([start,start+i,start+i+1,rows[0][3]||color],[end,end+i,end+i+1,color]);
+  }
+ }
+ function oval(center,w,h,d,color,axis=up,across=X,n=12){
+  const a=unit(axis);
+  loft([-.996,-.83,-.5,0,.5,.83,.996].map(t=>{
+   const k=Math.sqrt(1-t*t);
+   return [add(center,a,t*h),k*w,k*d];
+  }),color,a,across,n);
+ }
+ function limb(from,to,profile,c,guide=X,n=14,stripe){
+  const dir=sub(to,from);
+  loft(profile.map(([t,r,d=r,col])=>[add(from,dir,t),r,d,col]),c,dir,guide,n,stripe);
+ }
+ function trim(p,q,r,c){limb(p,q,[[0,r],[1,r]],c,X,6)}
+ // Painted block lettering follows the curvature and tilt of the fabric.
+ function monogram(at){
+  // Join the outlines with narrow curved panels instead of stamping a
+  // screen-space label over the player when the camera turns.
+  function panel(a,b,c,d){
+   if(Math.hypot(a[0]-c[0],a[1]-c[1])>Math.hypot(a[0]-b[0],a[1]-b[1]))[b,c]=[c,b];
+   const count=6;
+   for(let i=0;i<=count;i++){
+    const k=points.length;
+    const edge=(p,q)=>points.push([...world(at(mix(p[0],q[0],i/count)*hand,mix(p[1],q[1],i/count))),1]);
+    edge(a,b);edge(c,d);
+    if(i)faces.push([k-2,k-1,k,white],[k-1,k,k+1,white]);
+   }
+  }
+  panel([-.99,-.56],[-.76,-.56],[-.99,.56],[-.76,.56]);
+  panel([-.77,.56],[-.31,.56],[-.77,.34],[-.4,.34]);
+  panel([-.31,.56],[-.10,.35],[-.4,.34],[-.33,.26]);
+  panel([-.10,.35],[-.10,-.35],[-.33,.26],[-.33,-.26]);
+  panel([-.31,-.56],[-.10,-.35],[-.4,-.34],[-.33,-.26]);
+  panel([-.77,-.56],[-.31,-.56],[-.77,-.34],[-.4,-.34]);
+  panel([.08,.56],[.96,.56],[.08,.34],[.96,.34]);
+  panel([.68,.35],[.96,.35],[.055,-.35],[.34,-.35]);
+  panel([.055,-.34],[.95,-.34],[.055,-.56],[.95,-.56]);
+ }
+
+ // Braced lead leg and a trailing cleat rolling onto its toe.
+ const backZ=clamp(5.8+(1.1-extension)/size,.35,2.55);
+ const feet=[[-.56,5.13],[1.10,backZ]];
+ for(const [idx,[x,z]] of feet.entries()){
+  const trail=!!idx,base=ground(x,z);
+  const hip=trail?[.27,3.10,3.65]:[-.24,3.10,3.94];
+  const knee=trail?[.69,2.04,mix(z,3.65,.55)]:[-.60,1.98,5.22];
+  const ankle=[x,base+(trail?.62:.225),z];
+  const thigh=sub(knee,hip),shin=sub(ankle,knee),joint=sub(ankle,hip);
+  const leg=(t,w,d=w,axis=t<1?thigh:shin)=>[t<1?add(hip,thigh,t):add(knee,shin,t-1),w,d,null,axis];
+  loft([leg(-.105,.239,.231),leg(.042,.338,.36),leg(.32,.322,.323),leg(.72,.26,.269),
+   leg(.91,.246,.248,joint),leg(.97,.237,.241,joint),leg(1,.241,.241,joint),leg(1.08,.222,.228,joint),
+   leg(1.15,.214),leg(1.29,.22),leg(1.63,.18),leg(1.76,.165),leg(1.81,.18),leg(1.87,.16),
+   leg(1.92,.17),leg(1.98,.148)],pants,thigh,X,20,i=>i===(trail?0:10)?deep:null);
+  const dir=trail?[.16,-.92,.37]:[-.13,-.1,1];
+  const shoe=trail?[x+.04,base+.43,z-.025]:[x-.03,base+.142,z+.145];
+  const sole=unit(cross(dir,X));
+  for(const [h,r,c] of [[-.096,.064,white],[-.057,.07,teal],[.012,.134,navy]]){
+   oval(add(shoe,sole,h),.174,.43,r,c,dir);
+  }
+  oval(ankle,.159,.148,.181,navy);
+  // Two rows of studs on the outsole are visible as the heel lifts.
+  for(const t of [-.244,-.09,.115,.254]){
+   for(const side of [-1,1]){
+    const p=add(add(add(shoe,dir,t),sole,-.149+abs(t)*.094),X,side*.072);
+    oval(p,.032,.031,.049,navy,sole,X,6);
+   }
+  }
+  for(const t of [-.04,.025,.09]){
+   const p=add(add(shoe,dir,t),sole,.139);
+   trim(add(p,X,-.085),add(p,X,.085),.012,white);
+  }
+ }
+ // Tucked jersey, belt loops and side piping.
+ const waist=[.02,3.31,3.77],chest=[-.38+shift*.87,4.47,4.57];
+ const spine=sub(chest,waist),right=unit([1,.34,.05]),front=unit(cross(right,spine));
+ const side=unit(cross(spine,front));
+ loft([[[-.02,2.85,3.77],.412,.305],[[0,3.01,3.75],.539,.39],[[0,3.14,3.78],.56,.407],[waist,.53,.37],
+  [[.02,3.41,3.82],.51,.36]],pants,up,[1,0,-.21],24);
+ limb([.02,3.264,3.79],[.015,3.395,3.81],[[0,.564,.409],[1,.555,.41]],navy,X,32,
+  i=>i%5===1?pants:null);
+ const upper=add(chest,spine,.18),neck=add(upper,spine,.18);
+ const torso=(t,w,d)=>[add(waist,spine,t),w,d,null,add(up,sub(spine,up),ease((t-.09)/.45))];
+ loft([torso(.046,.479,.32),torso(.09,.531,.369),torso(.135,.559,.402),torso(.19,.532,.394),
+  torso(.235,.55,.419),torso(.36,.51,.375),torso(.55,.556,.39),torso(.89,.66,.435),
+  torso(1.13,.707,.409),torso(1.25,.62,.344),torso(1.33,.32,.253)],teal,spine,right,32,
+  (i,j)=>j<9&&[0,15,16,31].includes(i)?deep:null);
+ limb(add(upper,spine,.06),neck,[[0,.31,.27,navy],[.53,.284,.25,mint],[.7,.272,.25,navy],[1,.245,.23]],navy,right,24);
+ // Back wordmark and smaller chest insignia, always readable for either hand.
+ function jersey(t,x,sign){
+  const w=t<.89?mix(.556,.66,(t-.55)/.34):mix(.66,.707,(t-.89)/.24);
+  const d=t<.89?mix(.39,.435,(t-.55)/.34):mix(.435,.409,(t-.89)/.24);
+  return add(add(add(waist,spine,t),side,x),front,sign*(d*Math.sqrt(1-(x/w)**2)+.011));
+ }
+ monogram((x,y)=>jersey(.913+y*.343,x*.388,-1));
+ monogram((x,y)=>jersey(.976+y*.158,.236-x*.167,1));
+ // Short sleeves with contrasting cuffs.
+ function sleeve(shoulder,elbow){
+  limb(shoulder,elbow,[[-.23,.095],[-.15,.218],[.03,.291],[.24,.272],[.45,.245],
+   [.51,.253],[.55,.253,undefined,navy],[.595,.252,undefined,white],[.623,.251,undefined,navy],[.68,.25]],teal,Z,20);
+ }
+ const gloveSide=add(upper,right,-.624),tuck=[-1.175+shift*.6,3.75,4.9],pocket=[-.66+shift*.67,4.03,5.19];
+ sleeve(gloveSide,tuck);
+ limb(gloveSide,tuck,[[.35,.209],[.69,.174],[.98,.157],[1.13,.091]],navy);
+ limb(tuck,pocket,[[-.14,.10],[0,.164],[.26,.183],[.74,.126],[.86,.145,undefined,mint],[.90,.145,undefined,navy],[1,.155]],navy);
+ // Leather glove, rolled finger stalls, thumb, dark web and laces.
+ const gloveAxis=[.47,.87,-.13];
+ oval(pocket,.31,.365,.221,leather,gloveAxis);
+ oval(add(pocket,X,.126),.26,.28,.195,lace,gloveAxis);
+ for(let j=0;j<4;j++){
+  const p=add(pocket,[-.225+j*.107,.02,.115]);
+  const q=add(p,[.055+.038*j,.296+.042*sin(j*.91),-.035]);
+  limb(p,q,[[0,.087],[.64,.078],[1,.065],[1.09,.026]],j%2?leather:tan);
+  trim(add(p,[0,.08,.084]),add(q,[0,.025,.067]),.012,lace);
+  trim(add(q,[-.071,-.036,.07]),add(q,[.069,-.042,.07]),.016,lace);
+ }
+ oval(add(pocket,[.23,-.015,.11]),.111,.283,.111,tan,[.75,.62,.1]);
+ trim(add(pocket,[-.228,-.117,.15]),add(pocket,[.126,-.166,.164]),.024,lace);
+
+ // Head faces the plate. The bill, hairline and ears read from the rear too.
+ const head=[-.615+shift,5.32,5.115];
+ const at=(x,y,z)=>add(head,[x,y,z]);
+ limb(upper,head,[[.07,.204],[.65,.197],[.92,.212]],skin);
+ loft([[at(0,-.377,.124),.123,.136],[at(0,-.301,.055),.222,.248],
+  [at(0,-.124,0),.282,.321],[at(0,.102,0),.288,.329],[at(0,.26,0),.243,.27]],skin,up,X,22);
+ oval(at(0,.009,-.096),.296,.299,.26,hair,up,X,20);
+ for(const d of [-1,1]){
+  oval(at(d*.282,-.073,-.015),.062,.096,.052,skin);
+  oval(at(d*.267,.027,.088),.033,.11,.075,hair);
+  trim(at(d*.044,.022,.319),at(d*.177,.039,.268),.021,hair);
+  oval(at(d*.112,-.016,.297),.041,.016,.012,ink);
+ }
+ oval(at(0,-.084,.317),.048,.081,.057,shade);
+ trim(at(-.076,-.206,.315),at(.076,-.206,.315),.012,lace);
+ const hatAxis=[0,1,-.04],crown=at(0,.084,-.014);
+ loft([[crown,.321,.381,deep],[add(crown,hatAxis,.032),.322,.38],
+  [add(crown,hatAxis,.147),.30,.356],[add(crown,hatAxis,.244),.236,.28],
+  [add(crown,hatAxis,.314),.137,.154],[add(crown,hatAxis,.344),.018,.021]],navy,hatAxis,X,24,
+  (i,j)=>j>1&&i%4===0?0x1b3851:null);
+ oval(add(crown,hatAxis,.341),.046,.03,.046,teal);
+ oval(at(0,.151,-.383),.099,.049,.013,deep);
+ trim(at(-.063,.15,-.397),at(.063,.15,-.397),.015,mint);
+ oval(at(0,.088,.362),.325,.034,.284,deep,[0,1,.19],X,22);
+ oval(at(0,.109,.369),.312,.024,.284,teal,[0,1,.19],X,22);
+ monogram((x,y)=>at(-x*.112,.224+y*.108,.342-.036*y-.025*x*x));
+ // The wrist and fingertips end at the measured release in all views.
+ const shoulder=add(upper,right,.64);
+ const reach=unit(sub(tip,shoulder));
+ const wrist=add(tip,unit(add(reach,[-.2,-.12,.32])),-.40);
+ const elbow=add(add(shoulder,sub(wrist,shoulder),.51),[.114,.102,-.195]);
+ sleeve(shoulder,elbow);
+ limb(shoulder,elbow,[[.46,.187],[.737,.171],[.94,.139],[1.07,.121]],skin,Z);
+ limb(elbow,wrist,[[-.10,.099],[.04,.139],[.245,.158],[.48,.139],[.78,.101],[1,.092]],skin,Z);
+ const palm=unit(sub(tip,wrist)),across=unit(cross(palm,up));
+ limb(wrist,tip,[[-.08,.085,.077],[.22,.11,.073],[.55,.138,.078],[.68,.121,.064]],skin,across);
+ for(let j=0;j<4;j++){
+  const a=add(add(wrist,palm,.229),across,(j-1.5)*.062);
+  const b=add(add(tip,palm,-[.07,.002,.012,.047][j]),across,(j-1.5)*.059);
+  limb(a,b,[[0,.037],[.7,.030],[1,.02]],skin);
+ }
+ oval(add(add(wrist,palm,.169),across,-.118),.046,.109,.043,skin,add(palm,[.1,-.42,.15]));
+ return {points,faces,feet:feet.map(([x,z])=>world([x,ground(x,z),z]))};
+}
+
+// A small, depth-tested canvas keeps the glove, face and limbs in the
+// correct order through a full orbit without requiring WebGL or an asset.
+function projectPitcher({points,faces},raw,depth,resolution){
+ let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+ const verts=points.map(p=>{
+  const [x,y]=raw(p);
+  left=min(left,x);right=max(right,x);top=min(top,y);bottom=max(bottom,y);
+  return [x,y,1/depth(p),p[3]];
+ });
+ const density=min(resolution,1170/max(right-left,bottom-top));
+ left-=2/density;top-=2/density;
+ const layer=document.createElement('canvas');
+ const w=layer.width=Math.ceil((right-left)*density)+2;
+ const h=layer.height=Math.ceil((bottom-top)*density)+2;
+ const pen=layer.getContext('2d'),pixels=pen.createImageData(w,h),rgba=pixels.data;
+ const zBuffer=new Float32Array(w*h);
+ for(const p of verts){p[0]=(p[0]-left)*density;p[1]=(p[1]-top)*density}
+ for(const [a,b,c,rgb] of faces){
+  const [ax,ay,az,al]=verts[a],[bx,by,bz,bl]=verts[b],[cx,cy,cz,cl]=verts[c];
+  const det=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+  if(abs(det)<.0001)continue;
+  const x0=Math.ceil(min(ax,bx,cx)),x1=max(ax,bx,cx),y1=max(ay,by,cy);
+  const du=(cy-ay)/det,dv=(ay-by)/det;
+  const red=rgb>>16,green=(rgb>>8)&255,blue=rgb&255;
+  for(let y=Math.ceil(min(ay,by,cy));y<=y1;y++){
+   let u=(x0-ax)*du+(y-ay)*(ax-cx)/det,v=(x0-ax)*dv+(y-ay)*(bx-ax)/det;
+   for(let x=x0;x<=x1;x++,u+=du,v+=dv){
+    if(u<-.00001||v<-.00001||u+v>1.00001)continue;
+    const i=y*w+x,z=az+(bz-az)*u+(cz-az)*v;
+    if(z<=zBuffer[i])continue;
+    const light=al+u*(bl-al)+v*(cl-al);
+    zBuffer[i]=z;
+    rgba[i*4]=red*light;rgba[i*4+1]=green*light;rgba[i*4+2]=blue*light;rgba[i*4+3]=255;
+   }
+  }
+ }
+ pen.putImageData(pixels,0,0);
+ return {layer,left,top,width:w/density,height:h/density};
+}
+
+function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  const frame=frameAt(progress);
  const list=frame.visible.map(f=>f.p),phase=frame.local;
  const f=phase*max(...list.map(duration)),at=p=>sat(f/duration(p));
@@ -464,6 +720,8 @@ function draw(items,progress,mode='pitcher',breaks=true,showNoSpin=false){
  const marks=[];
  const full=max(ease((abs(sa)-.15)/.4),ease((st-.085)/.20));
  for(const x of [-.85*hand,releaseX])for(const y of [mix(releaseY-.9,.83,full),Math.max(6.25,releaseY+.4)])marks.push(raw([x,y,-L]));
+ // Keep the back cleat and a strip of dirt in frame behind the pitcher.
+ if(baseMode==='pitcher')marks.push(raw([hand,.64,1-rubber]));
  const extent=tunneling?1.55:Math.max(3,(Math.max(...pitches.map(p=>abs(p.h)))+16)/12+.3);
  const highBound=tunneling?4:Math.max(5.4,Y+(Math.max(...pitches.map(p=>p.i))+14)/12+.3);
  const lowBound=tunneling?1.2:Math.min(0,Y+(Math.min(...pitches.map(p=>p.i))-14)/12-.3);
@@ -516,8 +774,21 @@ function draw(items,progress,mode='pitcher',breaks=true,showNoSpin=false){
  for(let x=-78;x<=78;x+=6)line([[x,0,-108],[x,0,54]],'#85b8d41c',1);
  const disk=(cx,cz,rad,h,c,b='transparent')=>line(Array.from({length:101},(_,j)=>[cx+rad*Math.cos(j*PI/50),h,cz+rad*Math.sin(j*PI/50)]),b,1,c);
  disk(0,.9,12,0,'#594339','#9a7960');
+ // Give the mound a solid slope at eye level. A stack of transparent
+ // disks alone lets the grass show through beneath the landing foot.
  disk(0,1.5-rubber,9,0,'#71503f','#b89574');
- for(let j=1;j<=14;j++) disk(0,1.5-rubber,9-j*.46,j*.059,'rgba(221,169,109,.041)');
+ if(mode!=='side'){
+  const arc=(r,h,start)=>Array.from({length:49},(_,j)=>{
+   const t=start+PI*j/48,x=r*cos(t),z=r*sin(t);
+   return [ca*x+sa*z,h,1.5-rubber+sa*x-ca*z];
+  });
+  const base=view([0,0,1.5-rubber]),peak=view([0,.83,1.5-rubber]);
+  const clay=ctx.createLinearGradient(0,base[1]+2,0,peak[1]-2);
+  clay.addColorStop(0,'#76503e');clay.addColorStop(1,'#986b4b');
+  const distance=Math.hypot(range*ct*sa,cz-range*ct*ca+rubber-1.5);
+  if(cy+st*range<.15*distance)line([...arc(9,0,0),...arc(2.54,.83,PI)],null,0,clay);
+  for(let j=1;j<=14;j++)disk(0,1.5-rubber,9-j*.46,j*.059,'rgba(221,169,109,.041)');
+ }
  line([[-1,.84,-rubber],[1,.84,-rubber],[1,.84,-rubber-.5],[-1,.84,-rubber-.5]],white,1,'#e8e6d7');
  for(let a of [-1,1]){
   line([[a*1.21,.01,-2.29],[a*5.21,.01,-2.29],[a*5.21,.01,3.71],[a*1.21,.01,3.71],[a*1.21,.01,-2.29]],'#e9e6dfbb',min(5,max(2,scale*.036)));
@@ -544,55 +815,30 @@ function draw(items,progress,mode='pitcher',breaks=true,showNoSpin=false){
   line([[k*w/3,1.6,0],[k*w/3,3.6,0]],'#bbd3e448',1.5);
   line([[-w,Y+k/3,0],[w,Y+k/3,0]],'#bbd3e448',1.5)
  }
- {
- const {releaseX,releaseY,extension}=tunneling?list[0].release:shared;
- // The pose was drawn in a 6.13 ft extension frame. Anchor its fingertips
- // and footprint to the same rubber and release as the simulated ball.
- const poseZ=z=>-rubber+(z+59.08)*extension/6.13;
- const athlete=([x,y,z])=>view([x<1.2?x*hand*Math.max(.65,Math.abs(releaseX)/1.9):hand*mix(1.2*Math.max(.65,Math.abs(releaseX)/1.9),Math.abs(releaseX),(x-1.2)/.7), .60+(y-.60)*(releaseY-.60)/5.42, poseZ(z)]);
- // Fixed pose at release. Tapered limbs are projected from the same world coordinates as the pitch.
- function limb(a,b,r,s,c,d){
-  let [x,y,u]=athlete(a),[X,J,v]=athlete(b);r*=u;s*=v;
-  let l=Math.hypot(J-y,X-x)||1,i=(J-y)/l,j=(x-X)/l;
-  let g=ctx.createLinearGradient(x-i*r,y-j*r,x+i*r,y+j*r);g.addColorStop(0,d);g.addColorStop(.65,c);g.addColorStop(1,c);
-  path([[x-i*r,y-j*r],[X-i*s,J-j*s],[X+i*s,J+j*s],[x+i*r,y+j*r]],null,0,g);
-  dot(x,y,r,g);dot(X,J,s,g)
+ // A single pitcher represents a shared overlay. Solo and sequence
+ // playback use the visible pitch's own release, including its extension.
+ const release=list.length===1||tunneling?list[0].release:shared;
+ const poseKey=[hand,release.releaseX,release.releaseY,release.extension].join('/');
+ if(pitcherModel?.key!==poseKey){
+  pitcherModel={key:poseKey,...makePitcher(release)};
+  pitcherImage=null;
  }
- const pants=['#d1dbe2','#7286a1'],shirt=['#049d9d','#064755'],skin=['#e3ab83','#9e624c'],black=['#183044','#0b1420'];
- const hip=[-.03,3.37,-55.2],knee=[-.38,1.98,-53.19],ankle=[-.35,.74,-53.8],heel=[.56,1.22,-58.25],back=[.53,2.02,-56.49];
- const neck=[-.38,5.1,-54.04],head=[-.62,5.54,-53.72],la=[-.92,4.49,-54.15],ra=[.23,4.99,-54.27],elbow=[1.27,5.62,-53.91],handPoint=[1.85,5.99,-53.07];
-
- // Contact shadows at the sloped landing spot and push-off foot
- for(let [x,y,z] of [[-.36,.59,-53.57],[.62,.83,-58.1]]){
-  for(let q=1;q<=7;q++)line(Array.from({length:25},(_,k)=>[x*hand+q*.056*cos(k*PI/12),y,poseZ(z)+(.33+q*.068)*sin(k*PI/12)]),null,0,'#27171116')
+ for(const [x,y,z] of pitcherModel.feet){
+  for(let j=1;j<=5;j++){
+   const h=y-.008*j;
+   line(Array.from({length:25},(_,k)=>[x+j*.089*cos(k*PI/12),h,z+.1+(.25+j*.081)*sin(k*PI/12)]),null,0,'#140f1230');
+  }
  }
- ctx.globalAlpha=1;
- limb(ankle,[-.36,.61,-53.19],.175,.125,...black);
- limb(knee,ankle,.216,.14,...pants);
- limb(hip,knee,.35,.232,...pants);
- limb(la,[-1.01,3.85,-53.81],.26,.184,...shirt);
- limb([-1.01,3.85,-53.81],[-.17,4.01,-53.61],.14,.12,...skin);
- limb([-.18,4.03,-53.62],[-.03,4.23,-53.61],.29,.24,...black);
- limb(heel,[.64,.73,-57.98],.15,.145,...black);
- limb(back,heel,.228,.125,...pants);
- limb(hip,back,.36,.22,...pants);
- limb([.03,3.36,-55.18],neck,.42,.39,...shirt);
- limb(la,ra,.34,.31,...shirt);
- limb([-.12,4.02,-54.65],[-.39,4.7,-54.21],.48,.55,...shirt);
- if(ca>.22&&ct>.38){
-  let [a,b,s]=athlete([-.2,4.33,-54.94]);
-  ctx.save();ctx.translate(a,b);ctx.rotate(.36*sin(angle)*Math.sign(releaseX));label('DZ',0,0,Math.round(s*.46),'#cef6ef',700,'center','Barlow Condensed');ctx.restore()
+ const resolution=mode==='free'&&scale<95?76:mode==='auto'||scale>95?180:scale>48?132:90;
+ const imageKey=[baseMode,cam.yaw,cam.tilt,resolution].join('/');
+ if(pitcherImage?.key!==imageKey){
+  pitcherImage={key:imageKey,...projectPitcher(pitcherModel,raw,depth,resolution)};
  }
- limb(neck,head,.2,.27,...skin);
- limb(head,[-.6,5.77,-53.82],.34,.34,...skin);
- limb([-.6,5.72,-53.81],[-.62,5.85,-53.82],.357,.278,...black);
- limb([-.6,5.78,-53.74],[-.57,5.72,-53.2],.095,.056,...black);
- limb(ra,elbow,.19,.14,...skin);
- limb(ra,[.82,5.35,-54.04],.265,.207,...shirt);
- limb(elbow,handPoint,.146,.089,...skin);
- limb(handPoint,[1.9,6.02,-52.95],.121,.116,...skin);
- ctx.globalAlpha=1;
- }
+ const model=pitcherImage;
+ ctx.save();
+ ctx.imageSmoothingQuality='high';
+ ctx.drawImage(model.layer,dx+model.left*scale,dy+model.top*scale,model.width*scale,model.height*scale);
+ ctx.restore();
  if(mode==='side'){
   for(const p of tunneling?list:[list[0]]){
    const start=pos(p,0);
@@ -687,7 +933,7 @@ function draw(items,progress,mode='pitcher',breaks=true,showNoSpin=false){
  ctx.restore();
  return {mirror,ref,view,scale,dx,dy};
 }
-let current=pitches.slice(),mode='pitcher',phase=1.2,running=false,raf=0,last=0,hold=0,projection,orientation=1;
+let current=pitches.slice(),mode=defaultView,phase=1.2,running=false,raf=0,last=0,hold=0,projection,orientation=-1;
 const viewing=()=>tunneling?pair:current;
 function buildFlights(){
  const items=viewing();
@@ -800,7 +1046,7 @@ function changeTiming(){
 $('speed').onchange=$('gap').onchange=changeTiming;
 $('dots').onchange=paint;
 $('noSpin').onchange=paint;
-let baseMode='pitcher',panning=false;
+let baseMode=mode,panning=false;
 const pointers=new Map();
 function activeView(){
  root.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(mode===b.dataset.mode)));
