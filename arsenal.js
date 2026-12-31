@@ -361,6 +361,10 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=flight2">
 <div id="reorder" hidden><button type="button" id="earlier" aria-label="Move selected pitch earlier" title="Move earlier">↑</button><button type="button" id="later" aria-label="Move selected pitch later" title="Move later">↓</button></div>
 </div>
 </div>
+<label class="soft">Mound distance <select id="moundChoice"><option value="50">50 ft</option><option value="60.5">60 ft 6 in</option></select></label>
+<label id="throwLabel" class="soft" hidden>Solo pitch <select style="max-width:100%" id="throwChoice"></select></label>
+<button type="button" id="fitAngle" hidden>Match recorded VAA</button>
+<p class="soft" id="flightCheck" hidden></p>
 <p class="soft" id="targetHelp">Drag the target or use the sliders.</p>
 <svg id="pad" viewBox="-143 -132 286 264" role="img" aria-label="Aim point from the catcher's perspective. Use the horizontal and vertical sliders for keyboard control.">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#95c2d2" stroke-opacity=".13"/></pattern></defs>
@@ -392,9 +396,20 @@ const {sin,cos,PI,abs,min,max}=Math, white='#f1f7fa',ice='#b4c9d6',teal='#48dfcd
 let pitches=[],releaseX,releaseY,hand,L,flat=false,shared,sharedNote;
 let tunneling=false,sequence=false,slot=0,pair=[],paths=[];
 let compareSlots=[0,1],speed=6,gap=2.5,previewing=false;
-const mound=moundDistance(player),rubber=mound-PLATE_FT;
-const moundLabel=mound===50?'50 ft':'60 ft 6 in';
-$('distance').textContent=moundLabel+' mound';
+let mound=moundDistance(player),rubber=mound-PLATE_FT;
+$('moundChoice').value=String(mound);
+$('moundChoice').onchange=()=>{
+ stop();
+ mound=Number($('moundChoice').value);
+ rubber=mound-PLATE_FT;
+ shared.mound=mound;
+ L=releaseDistance(shared.extension,mound);
+ for(const p of [...pitches,...pair,...throws])p.release.mound=mound;
+ phase=1.2;
+ buildFlights();
+ if(tunneling)metrics();
+ paint();
+};
 const frameAt=progress=>playback(paths,tunneling&&sequence,progress,speed,gap);
 const num=n=>n.toFixed(1);
 const sat=x=>max(0,min(1,x)), ease=x=>sat(x)**2*(3-2*sat(x)), mix=(x,y,a)=>x+(y-x)*a;
@@ -453,9 +468,14 @@ function makePitcher({releaseX,releaseY,extension}){
  const clamp=(n,lo,hi)=>max(lo,min(hi,n));
  // Scale the uniform, not the flight. Keep a sidearm slot from shrinking
  // the entire torso. Local +x is the throwing side and +z is toward home.
- const size=clamp(.8*Math.hypot(releaseY-.6,releaseX*.86)/5.43+.2*extension/5.8,.77,1.12);
+ // Keep stature fixed across a player's pitches, even for a dropped slot.
+ const size=clamp(.55*Math.hypot(shared.releaseY-.6,shared.releaseX*.86)/5.43+.45*shared.extension/5.8,.79,1.12);
  const tip=[hand*releaseX/size,.6+(releaseY-.6)/size,5.8];
- const shift=clamp((tip[0]-1.8)*.46,-.52,.65);
+ // Estimate shoulder roll from the arm plane in frontal projection.
+ // A release is a point, so limit the inferred trunk lean at extreme slots.
+ const roll=clamp(.72*Math.atan2(tip[1]-4.68,max(.75,tip[0]+.36)),-.43,.68);
+ const shift=clamp((tip[0]-2.6)*.22,-.32,.48);
+ const drop=clamp((4.4-tip[1])*.30,0,.43);
  const world=([x,y,z])=>[hand*x*size,.6+(y-.6)*size,extension-rubber+(z-5.8)*size];
  const ground=(x,z)=>{
   const [wx,,wz]=world([x,0,z]);
@@ -564,8 +584,8 @@ function makePitcher({releaseX,releaseY,extension}){
   }
  }
  // Tucked jersey, belt loops and side piping.
- const waist=[.02,3.31,3.77],chest=[-.38+shift*.87,4.47,4.57];
- const spine=sub(chest,waist),right=unit([1,.34,.05]),front=unit(cross(right,spine));
+ const waist=[.02,3.31,3.77],chest=[shift*.45-.87*sin(roll),3.31+1.19*cos(roll)-drop,4.57+.38*drop];
+ const spine=sub(chest,waist),right=[cos(roll),sin(roll),0],front=unit(cross(right,spine));
  const side=unit(cross(spine,front));
  loft([[[-.02,2.85,3.77],.412,.305],[[0,3.01,3.75],.539,.39],[[0,3.14,3.78],.56,.407],[waist,.53,.37],
   [[.02,3.41,3.82],.51,.36]],pants,up,[1,0,-.21],24);
@@ -591,7 +611,7 @@ function makePitcher({releaseX,releaseY,extension}){
   limb(shoulder,elbow,[[-.23,.095],[-.15,.218],[.03,.291],[.24,.272],[.45,.245],
    [.51,.253],[.55,.253,undefined,navy],[.595,.252,undefined,white],[.623,.251,undefined,navy],[.68,.25]],teal,Z,20);
  }
- const gloveSide=add(upper,right,-.624),tuck=[-1.175+shift*.6,3.75,4.9],pocket=[-.66+shift*.67,4.03,5.19];
+ const gloveSide=add(upper,right,-.624),tuck=add(gloveSide,[-.22,-.72,.19]),pocket=add(tuck,[.515,.28,.29]);
  sleeve(gloveSide,tuck);
  limb(gloveSide,tuck,[[.35,.209],[.69,.174],[.98,.157],[1.13,.091]],navy);
  limb(tuck,pocket,[[-.14,.10],[0,.164],[.26,.183],[.74,.126],[.86,.145,undefined,mint],[.90,.145,undefined,navy],[1,.155]],navy);
@@ -610,7 +630,7 @@ function makePitcher({releaseX,releaseY,extension}){
  trim(add(pocket,[-.228,-.117,.15]),add(pocket,[.126,-.166,.164]),.024,lace);
 
  // Head faces the plate. The bill, hairline and ears read from the rear too.
- const head=[-.615+shift,5.32,5.115];
+ const head=add(upper,[-.42*sin(roll),.64,.40]);
  const at=(x,y,z)=>add(head,[x,y,z]);
  limb(upper,head,[[.07,.204],[.65,.197],[.92,.212]],skin);
  loft([[at(0,-.377,.124),.123,.136],[at(0,-.301,.055),.222,.248],
@@ -639,7 +659,7 @@ function makePitcher({releaseX,releaseY,extension}){
  const shoulder=add(upper,right,.64);
  const reach=unit(sub(tip,shoulder));
  const wrist=add(tip,unit(add(reach,[-.2,-.12,.32])),-.40);
- const elbow=add(add(shoulder,sub(wrist,shoulder),.51),[.114,.102,-.195]);
+ const elbow=add(add(shoulder,sub(wrist,shoulder),.51),[.114*cos(roll)-.06*sin(roll),.114*sin(roll)+.06*cos(roll),-.195]);
  sleeve(shoulder,elbow);
  limb(shoulder,elbow,[[.46,.187],[.737,.171],[.94,.139],[1.07,.121]],skin,Z);
  limb(elbow,wrist,[[-.10,.099],[.04,.139],[.245,.158],[.48,.139],[.78,.101],[1,.092]],skin,Z);
@@ -817,8 +837,8 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  }
  // A single pitcher represents a shared overlay. Solo and sequence
  // playback use the visible pitch's own release, including its extension.
- const release=list.length===1||tunneling?list[0].release:shared;
- const poseKey=[hand,release.releaseX,release.releaseY,release.extension].join('/');
+ const release=list.length===1?list[0].release:tunneling?(pair[slot]||list[0]).release:shared;
+ const poseKey=[hand,mound,shared.releaseX,shared.releaseY,shared.extension,release.releaseX,release.releaseY,release.extension].join('/');
  if(pitcherModel?.key!==poseKey){
   pitcherModel={key:poseKey,...makePitcher(release)};
   pitcherImage=null;
@@ -934,12 +954,60 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  return {mirror,ref,view,scale,dx,dy};
 }
 let current=pitches.slice(),mode=defaultView,phase=1.2,running=false,raf=0,last=0,hold=0,projection,orientation=-1;
-const viewing=()=>tunneling?pair:current;
+let throws=[],individual=null;
+const viewing=()=>tunneling?pair:individual?[individual]:current;
+function soloChoices(){
+ individual=null;throws=[];
+ const menu=$('throwChoice');
+ menu.replaceChildren(new Option('Pitch type average',''));
+ if(current.length===1&&!flat&&!tunneling){
+  const base=current[0];
+  const addRow=(row,date,index,key)=>{
+   if(key!==base.id)return;
+   const v=row.velo??row.speed,h=row.hb,i=row.ivb;
+   if(![v,h,i].every(Number.isFinite)||v<20||v>120||abs(h)>60||abs(i)>60)return;
+   const missing=[];
+   const read=(value,field,lo,hi,fallback)=>{
+    if(Number.isFinite(value)&&value>=lo&&value<=hi)return value;
+    missing.push(field);return fallback;
+   };
+   const release={mound,missing,releaseX:read(row.relSide,'side',-5,5,base.release.releaseX),
+    releaseY:read(row.relHeight??row.relH,'height',1,9,base.release.releaseY),
+    extension:read(row.ext,'extension',1,12,base.release.extension)};
+   const vaa=row.vaa??row.VertApprAngle,vra=row.vra??row.VertRelAngle;
+   const pitch={id:key,name:base.name,col:base.col,v,h,i,release,
+    vaa:abs(vaa)<=25?vaa:null,vra:abs(vra)<=25?vra:null,
+    zoneTime:row.zoneTime??row.ZoneTime,zoneSpeed:row.zoneSpeed??row.ZoneSpeed};
+   menu.add(new Option((date?date+' · ':'')+'#'+(row.no??index+1)+' · '+num(v)+' mph',String(throws.length)));
+   throws.push(pitch);
+  };
+  if(player.dataType==='raw')player.rawPitches.forEach((r,i)=>addRow(r,'',i,effectiveType(r,player)));
+  else for(const session of player._periodView?.sessions||[])
+   (session.pitchData||[]).forEach((r,i)=>addRow(r,session.date,i,r.key));
+ }
+ $('throwLabel').hidden=!throws.length;
+}
+$('throwChoice').onchange=()=>{
+ stop();individual=throws[$('throwChoice').value]||null;
+ phase=1.2;buildFlights();paint();
+};
+$('fitAngle').onclick=()=>{
+ const p=viewing()[0];
+ if(!p||!Number.isFinite(p.vaa))return;
+ // Keep horizontal aim and fit vertical aim within the visible slider.
+ let lo=-14,hi=14;
+ for(let j=0;j<12;j++){
+  const y=(lo+hi)/2,f=trajectory(p,p.release,{x:aim.x,y});
+  if(!f)return;
+  if(f.approach.vertical<p.vaa)lo=y;else hi=y;
+ }
+ targetPreview(aim.x,(lo+hi)/2);
+};
 function buildFlights(){
  const items=viewing();
  for(const p of items){
   const point=tunneling?p.target:aim;
-  const key=[point.x,point.y,tunneling].join('/');
+  const key=[point.x,point.y,tunneling,mound].join('/');
   if(p.cacheKey!==key){
    p.flight=trajectory(p,p.release,point,tunneling);
    p.cacheKey=key;
@@ -954,10 +1022,24 @@ function buildFlights(){
  }
  for(const el of [canvas,$('camTools'),$('readout'),$('play').parentElement])el.hidden=!!missing.length;
  $('comparison').hidden=!tunneling||!!missing.length;
+ $('distance').textContent=(mound===50?'50 ft':'60 ft 6 in')+' mound';
+ const check=$('flightCheck');
+ check.hidden=paths.length!==1||tunneling;
+ $('fitAngle').hidden=check.hidden||!Number.isFinite(paths[0]?.p.vaa);
+ $('fitAngle').textContent=individual?'Fit pitch VAA to nearest aim':'Fit average VAA to nearest aim';
+ if(!check.hidden){
+  const f=paths[0],p=f.p,r=p.release;
+  const angle=Number.isFinite(p.vaa)?(individual?'Recorded VAA ':'Average VAA ')+p.vaa.toFixed(2)+'°'+
+   (abs(f.approach.vertical-p.vaa)>.06?' (difference '+abs(f.approach.vertical-p.vaa).toFixed(2)+'°)':''):'No recorded VAA';
+  check.textContent='Release '+r.releaseY.toFixed(2)+' ft high · '+Math.abs(r.releaseX).toFixed(2)+' ft off center'+
+   (r.missing.length?' (estimated '+r.missing.join(', ')+')':'')+
+   '. Modeled launch '+num(f.launch.vertical)+'° · rise above release '+num(f.rise)+'″ · VAA '+f.approach.vertical.toFixed(2)+'°. '+angle+'.'+
+   (Number.isFinite(p.vaa)&&Math.sign(aim.y)*(p.vaa-f.approach.vertical)>.06&&abs(aim.y)===14?' Recorded VAA is outside the vertical aim range at this horizontal setting.':'');
+ }
  const calibration=paths.filter(f=>f.source!=='Modeled');
  const source=calibration.length?' TrackMan calibration · '+calibration.map(f=>
   (tunneling?(items.indexOf(f.p)+1)+' · ':'')+f.p.name+' ('+f.source+')').join(', ')+'.':'';
- $('modelNote').textContent='Modeled from pitch averages with gravity, air resistance and measured break. The distance to the front of the plate accounts for extension.'+source+
+ $('modelNote').textContent='Shoulder tilt is estimated from the release point. Flight is modeled from '+(individual?'an individual pitch':'pitch averages')+' with gravity, air resistance and measured break. The distance to the front of the plate accounts for extension.'+source+
   (tunneling?' Late change compares separation at the plate with separation 23.8 ft earlier. Arrival gap excludes pauses.':
    ' Aim point is the no-spin arrival location. Each pitch finishes relative to that point by its measured horizontal and induced vertical break. Use Side for a fixed-scale view.');
  const chips=paths.map((f,j)=>{
@@ -1138,7 +1220,7 @@ canvas.addEventListener('keydown',e=>{
 function select(list){
  if(!list.length||tunneling)return;
  if(list.length!==current.length||list.some((p,j)=>p!==current[j]))pair=[];
- current=list;buildFlights();
+ current=list;soloChoices();buildFlights();
  for(let p of pitches){
   const on=current.includes(p),single=on&&current.length===1;
   const box=$(p.id);
@@ -1380,6 +1462,7 @@ $('later').onclick=()=>moveSlot(slot+1);
 $('swap').onclick=()=>moveSlot(1-slot);
 function displayMode(isFlat,compare=false){
  stop();flat=isFlat;tunneling=compare;previewing=false;
+ if(tunneling){individual=null;$('throwLabel').hidden=true;}
  phase=1.2;
  $('overview').classList.toggle('flat',flat);
  $('overview').classList.toggle('tunneling',tunneling);
@@ -1419,6 +1502,8 @@ function refresh(){
   vra:p.vra??p.VertRelAngle,hra:p.hra??p.HorzRelAngle,vaa:p.vaa??p.VertApprAngle,haa:p.haa??p.HorzApprAngle
  })):null;
  const data=flightData(original,types,window.DZ_MOVEMENT_SCREENING?.effectiveHand(player),slices,player);
+ data.mound=mound;
+ for(const p of data.pitches)p.release.mound=mound;
  ({pitches,hand,releaseX,releaseY}=data);
  L=releaseDistance(data.extension,mound);shared=data;pair=[];
  const showPeriod=player.dataType==='aggregate'&&!!player._periodView;
