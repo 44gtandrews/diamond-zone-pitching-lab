@@ -336,3 +336,41 @@ button.slot{border-radius:50%;width:32px;height:32px;flex:none;padding:0;font-we
  #module .heading .segments button{white-space:normal;font-size:12px;flex:1;padding:5px 2px}
  #module .sub{flex-wrap:wrap}
 }
+
+/* Sandbox at-bat. The chart always looks out from behind home plate. */
+#newAB{color:var(--teal);border-color:#338080;background:#103837}
+#abPanel{padding:14px;display:grid;gap:12px}
+#abCount{color:var(--teal);font-size:13px;font-weight:650}
+#abChart{background:radial-gradient(ellipse,#153747,#081726);border-radius:9px;border:1px solid var(--edge);text-align:center;padding:4px 0 8px}
+#abChart .caption{font-size:10px;letter-spacing:1px}
+#abMap{display:block;width:100%;height:236px}
+#abDots circle{stroke:#e2f6ff;stroke-width:.2}
+#abDots text{font:bold 2.4px Arial,sans-serif;fill:white;paint-order:stroke;stroke:#0a1a22;stroke-width:.5px;text-anchor:middle}
+#abLog{padding:0;margin:0;list-style:none;min-width:0;align-self:center}
+#abLog li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--edge);font-weight:600;font-size:13px;color:var(--muted)}
+#abLog li[aria-label]{color:#f3fcff}
+#abLog b{flex:none;border:2px solid var(--pitch,#44626b);width:24px;line-height:20px;border-radius:50%;text-align:center}
+#abLog span{overflow-wrap:anywhere}
+#abLog small{margin-left:auto;font-weight:500;font-size:12px;white-space:nowrap;color:#c8dde3}
+#abPanel .soft{font-size:12px}
+@media(max-width:980px){
+ #abPanel{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px 16px}
+ #abPanel .row,#abPanel .soft{grid-column:1/-1}
+ #abMap{height:184px}
+}
+@media(max-width:640px){
+ #module .heading .segments:has(#simulateAB){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0}
+ #module .heading .segments:has(#simulateAB) button{white-space:normal;padding:6px 2px;font-size:12px}
+ #module .heading:has(#simulateAB){gap:6px}
+}
+@media(max-width:460px){
+ #abPanel{padding:10px;gap:8px}
+ #abLog li{display:grid;grid-template-columns:auto 1fr;gap:0 6px;padding:5px 0;min-height:46px;line-height:1.3}
+ #abLog b{grid-row:1/3;align-self:center}
+ #abLog small{margin:0}
+ #abChart .caption{font-size:9px}
+}
+@media(max-width:435px){
+ #module .heading .segments:has(#simulateAB){grid-template-columns:1fr 1fr}
+ #module .heading .segments:has(#simulateAB) button{min-height:34px}
+}

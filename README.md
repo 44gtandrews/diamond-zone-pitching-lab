@@ -19,6 +19,8 @@ Player Arsenal and Pitch Sandbox open at **Real time**. Play and Restart hold th
 
 In **Pitch Tunneling → Sequence**, every pitch uses a white ball outline and trail in flight. The pitch name and its assigned color appear at the plate. **Overlay** keeps the original colors throughout.
 
+In Pitch Sandbox, **Simulate AB** plays four random pitches from the entire open arsenal, including pitches outside a solo selection. Pitches can repeat. With two or more entries, each at-bat uses at least two of them. Locations vary inside and outside the zone. Each pitch reveals its name, release speed and location at the plate. The chart always shows the catcher’s view and counts pitch centers inside the 17 × 24 inch zone. **Replay** repeats the same sequence. **New AB** draws another four. Simulations leave saved pitches, aim points and tunnel slots unchanged.
+
 Arsenals include the mound distance, pitches, shared aim and edited tunnel slots. Camera, playback and solo selections are temporary. Firestore stores each arsenal at `pitchSandboxes/{uid}/arsenals/{arsenalId}`. The rules require an approved role and a matching Firebase UID for every operation. Saves and deletions check the revision in a transaction. Player imports, sessions, backups and restores never include sandbox data.
 
 # Rolling profile views and independent training sessions — October 23, 2026

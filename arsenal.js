@@ -345,13 +345,45 @@ function comparison(a,b){
   arrival:1000*Math.abs(a.seconds-b.seconds)
  };
 }
-// The gap is wall-clock time after the ball reaches home. Slow motion
-// stretches the pitch only. Phase 1 is always the final plate crossing.
+function makeSlot(p,fallback){
+ const {flight,cacheKey,...source}=p;
+ return {...source,manual:false,fallback:{...fallback},target:{...fallback}};
+}
+// Draw from the whole sandbox arsenal, including custom pitches with the
+// same name. Each throw gets its own target and flight cache.
+function randomAtBat(pitches,random=Math.random){
+ if(!pitches.length)return [];
+ const pick=list=>list[Math.floor(random()*list.length)];
+ const draws=Array.from({length:4},()=>pick(pitches));
+ if(pitches.length>1&&draws.every(p=>p===draws[0])){
+  draws[Math.floor(random()*draws.length)]=pick(pitches.filter(p=>p!==draws[0]));
+ }
+ // Synthetic locations in inches from center. Favor the zone and allow
+ // misses on all four edges. Keep the numbered markers distinguishable.
+ const between=(lo,hi)=>lo+(hi-lo)*random();
+ const side=()=>random()<.5?-1:1;
+ const targets=[];
+ return draws.map(p=>{
+  const item=makeSlot(p,{x:0,y:0});
+  item.manual=true;
+  for(let attempt=0;attempt<20;attempt++){
+   const roll=random();
+   const x=roll<.8?between(-8.5,8.5):side()*between(9,14);
+   const y=roll<.6||roll>=.8?between(-12,12):side()*between(12.5,21);
+   item.target={x,y};
+   if(targets.every(t=>Math.hypot(t.x-x,t.y-y)>4.5))break;
+  }
+  targets.push(item.target);
+  return item;
+ });
+}
 function targetBounds(points,tunneling){
  const vertical=tunneling?30:14;
  const zoom=Math.max(1,...points.map(p=>Math.max(Math.abs(p.x)/16,Math.abs(p.y)/vertical)));
  return {x:Math.ceil(16*zoom-1e-7),y:Math.ceil(vertical*zoom-1e-7)};
 }
+// The gap is wall-clock time after the ball reaches home. Slow motion
+// stretches the pitch only. Phase 1 is always the final plate crossing.
 function playback(paths,sequence,progress,speed=1,gap=2.5){
  const sequential=sequence&&paths.length>1;
  const pause=gap/speed,starts=[];
@@ -513,7 +545,7 @@ function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
  return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={targetBounds,eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={randomAtBat,targetBounds,eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -576,7 +608,7 @@ function mount(root,active,player,sandbox=null){
 const host=root.host;
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=ab1">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
@@ -585,6 +617,7 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
 <h2>Arsenal</h2>
 <div class="segments" role="group" aria-label="Movement view">
 <button type="button" aria-pressed="false" id="flat">2D Movement</button><button type="button" aria-pressed="true" id="three">3D Arsenal</button><button type="button" aria-pressed="false" id="tunneling">Pitch Tunneling</button>
+${sandbox?'<button type="button" id="simulateAB" aria-pressed="false" title="Play four random pitches from this arsenal">Simulate AB</button>':''}
 </div>
 <button type="button" id="expand" title="Toggle full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>Full screen</span></button>
 </div>
@@ -593,7 +626,8 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
 <div id="plot" hidden class="panel"></div>
 <div id="simulation" class="panel">
 <div class="compare-bar" id="pairBar" hidden>
-<div class="segments" role="group" aria-label="Pitch playback">
+${sandbox?'<button type="button" id="newAB" hidden>New AB</button>':''}
+<div class="segments" id="tunnelPlayback" role="group" aria-label="Pitch playback">
 <button type="button" id="overlay" aria-pressed="true">Overlay</button><button type="button" id="sequence" aria-pressed="false">Sequence</button>
 </div>
 <label id="gapLabel" hidden>Gap <select id="gap" aria-label="Time between pitches"><option value="1.5">1.5 s</option><option value="2.5" selected>2.5 s</option><option value="4">4 s</option><option value="6">6 s</option></select></label>
@@ -638,6 +672,20 @@ ${sandbox?`<div id="spinView" hidden>
 </section>
 <section class="arsenal panel" id="pitchList"><div class="row"><div class="name"><h2>Pitch selection</h2><span class="soft">Select any combination or use Solo.</span></div><button type="button" id="full" aria-pressed="true">Full arsenal</button></div><div id="choices"></div></section>
 </section>
+${sandbox?`<section class="panel" id="abPanel" hidden aria-label="Simulated at-bat">
+<div class="row"><h2>At-bat</h2><span id="abCount"></span></div>
+<div id="abChart">
+<svg id="abMap" viewBox="-18 -25 36 50" aria-label="Completed pitch locations from the catcher’s view" role="img">
+<path d="M-8.5 -12H8.5V12H-8.5Z" fill="#5fbbcf18" stroke="#b9d6df" stroke-width=".32"/>
+<path d="M-2.83 -12V12M2.83 -12V12M-8.5 -4H8.5M-8.5 4H8.5" fill="none" stroke="#7797a8" stroke-width=".18"/>
+<path d="M-4 22H4V23L0 24L-4 23Z" fill="#abc1ce"/>
+<g id="abDots"></g>
+</svg>
+<span class="caption">Catcher’s view</span>
+</div>
+<ol id="abLog" aria-live="polite"></ol>
+<p class="soft">Four random pitches. Replay the same sequence or choose New AB to draw again.</p>
+</section>`:''}
 <aside class="panel" id="targetPanel"><div class="row"><h2 id="targetTitle">Aim point</h2><button type="button" id="center" class="center">Center</button></div>
 <div id="pairChoices" hidden>
 <div id="slots"></div>
@@ -696,6 +744,10 @@ const {sin,cos,PI,abs,min,max}=Math, white='#f1f7fa',ice='#b4c9d6',teal='#48dfcd
 
 let pitches=[],releaseX,releaseY,hand,L,flat=false,shared,sharedNote;
 let tunneling=false,sequence=false,slot=0,pair=[],paths=[];
+// AB throws never replace the editable tunnel slots or the solo selection.
+let atBat=null;
+const plateMode=()=>!!atBat||tunneling;
+const sequential=()=>!!atBat||(tunneling&&sequence);
 let compareSlots=[0,1],speed=Number($('speed').value),gap=2.5,previewing=false;
 let mound=sandbox?sandbox.draft.mound:moundDistance(player),rubber=mound-PLATE_FT;
 if(sandbox)$('moundChoice').parentElement.hidden=true;
@@ -716,7 +768,7 @@ $('moundChoice').onchange=$('customMound').onchange=()=>{
  if(tunneling)metrics();
  displayTarget();paint();
 };
-const frameAt=progress=>playback(paths,tunneling&&sequence,progress,speed,gap);
+const frameAt=progress=>playback(paths,sequential(),progress,speed,gap);
 const num=n=>n.toFixed(1);
 const sat=x=>max(0,min(1,x)), ease=x=>sat(x)**2*(3-2*sat(x)), mix=(x,y,a)=>x+(y-x)*a;
 function label(str,x,y,size,col=white,w=600,a='left',font='Inter'){
@@ -1013,7 +1065,7 @@ function projectPitcher({points,faces},raw,depth,resolution){
 }
 
 function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
- const frame=frameAt(progress);
+ const frame=frameAt(progress),placed=plateMode();
  const list=frame.visible.map(f=>f.p),phase=frame.local;
  const f=phase*max(...list.map(duration)),at=p=>sat(f/duration(p));
  const fastest=list.reduce((a,b)=>a.v>b.v?a:b);
@@ -1053,9 +1105,9 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  }
  // Keep the back cleat and a strip of dirt in frame behind the pitcher.
  if(baseMode==='pitcher')marks.push(raw([hand,.64,1-rubber]));
- const extent=tunneling?1.55:Math.max(3,(Math.max(...pitches.map(p=>abs(p.h)))+16)/12+.3);
- const highBound=tunneling?4:Math.max(5.4,Y+(Math.max(...pitches.map(p=>p.i))+14)/12+.3);
- const lowBound=tunneling?1.2:Math.min(0,Y+(Math.min(...pitches.map(p=>p.i))-14)/12-.3);
+ const extent=placed?1.55:Math.max(3,(Math.max(...pitches.map(p=>abs(p.h)))+16)/12+.3);
+ const highBound=placed?4:Math.max(5.4,Y+(Math.max(...pitches.map(p=>p.i))+14)/12+.3);
+ const lowBound=placed?1.2:Math.min(0,Y+(Math.min(...pitches.map(p=>p.i))-14)/12-.3);
  for(const x of [-extent,extent])for(const y of [lowBound,highBound])marks.push(raw([x,y,0]));
  for(const p of items)for(let j=0;j<=16;j++){
   marks.push(raw(pos(p,j/16)));
@@ -1070,7 +1122,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  const broad=min(base,500/(wide[1]-high));
  // Finish Auto zoom at the plate. Only the camera changes during this move.
  const atPlate=mode==='auto'?ease((phase-.57)/.46):0;
- const endPoints=[[0,Y,0],[-.71,Y-1,0],[.71,Y+1,0],...(tunneling?[]:items.map(p=>pos(p,1,true))),
+ const endPoints=[[0,Y,0],[-.71,Y-1,0],[.71,Y+1,0],...(placed?[]:items.map(p=>pos(p,1,true))),
   ...items.map(p=>pos(p,1)),...(showNoSpin?[pos(fastest,1,true)]:[])].map(raw);
  const xs=endPoints.map(p=>p[0]),ys=endPoints.map(p=>p[1]);
  const nearScale=min(base*2.25,1000/(max(...xs)-min(...xs)),508/(max(...ys)-min(...ys)));
@@ -1174,7 +1226,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  if(mode==='side'){
   for(const p of list){
    const start=pos(p,0);
-   line([start,[start[0],start[1],0]],tunneling?flightColor(frame,p)+'88':'#93b5c580',1.6,null,[7,9]);
+   line([start,[start[0],start[1],0]],placed?flightColor(frame,p)+'88':'#93b5c580',1.6,null,[7,9]);
   }
  }
  const finish=frame.neutral?0:ease((phase-.98)/.135);
@@ -1189,7 +1241,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   if(depth(pos(p,a,ghost))>=.8)balls.push([view(pos(p,a,ghost)),col,ghost,p,a*duration(p)])
  }
  ctx.globalAlpha=1;
- if(!tunneling&&phase<.98)for(const [index,p] of list.entries()){
+ if(!placed&&phase<.98)for(const [index,p] of list.entries()){
   if(index&&list.slice(0,index).some(other=>Math.hypot(other.flight.aim.x-p.flight.aim.x,other.flight.aim.y-p.flight.aim.y)<.05))continue;
   const ref=plate(p.flight.aim.x,p.flight.aim.y);
   if(ref[2]<=52)continue;
@@ -1248,7 +1300,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
   if(showNoSpin)endLabel(ref[0],ref[1],ref[0]<250?1:ref[0]>1350?-1:mirror,'Gravity guide','G',ice);
   for(const p of list){
    const [x,y]=view(p.flight.end);
-   const prefix=tunneling?(items.indexOf(p)+1)+' · ':'';
+   const prefix=placed?(items.indexOf(p)+1)+' · ':'';
    const dir=Math.sign(p.flight.end[0])||1;
    endLabel(x,y,dir*mirror,prefix+p.name,prefix+p.id.toUpperCase(),p.col);
   }
@@ -1330,7 +1382,7 @@ function renderAngles(){
  }
 }
 let individual=null,manualAim=false,bounds={x:16,y:14};
-const viewing=()=>tunneling?pair:individual?[individual]:current;
+const viewing=()=>atBat||(tunneling?pair:individual?[individual]:current);
 const selected=()=>tunneling?pair[slot]:viewing().length===1?viewing()[0]:null;
 const throwCache=new Map();
 function throwsFor(base){
@@ -1422,10 +1474,6 @@ $('clearInputs').onclick=()=>{
  p.edits=null;if(!tunneling)pair=[];
  fillInputs(p);restoreData();
 };
-function makeSlot(p,fallback){
- const {flight,cacheKey,...source}=p;
- return {...source,manual:false,fallback:{...fallback},target:{...fallback}};
-}
 function flightInputs(p){
  const release={...p.release,mound};
  if(p.edits?.releaseY!=null){
@@ -1441,24 +1489,24 @@ function flightInputs(p){
 }
 const originalFlights=new WeakMap();
 function buildFlights(){
- const items=viewing();
+ const items=viewing(),placed=plateMode();
  for(const p of items){
-  const manual=tunneling?p.manual:manualAim;
-  const point=tunneling?(manual?p.target:p.fallback):manual?aim:{x:0,y:0};
-  const key=JSON.stringify([point.x,point.y,tunneling,manual,mound,p.edits]);
+  const manual=placed?p.manual:manualAim;
+  const point=placed?(manual?p.target:p.fallback):manual?aim:{x:0,y:0};
+  const key=JSON.stringify([point.x,point.y,placed,manual,mound,p.edits]);
   if(p.cacheKey!==key){
    const data=flightInputs(p);
-   const fallback=tunneling?p.fallback:{x:0,y:0};
-   const sourceKey=JSON.stringify([tunneling,mound,p.edits,fallback]);
+   const fallback=placed?p.fallback:{x:0,y:0};
+   const sourceKey=JSON.stringify([placed,mound,p.edits,fallback]);
    let original=originalFlights.get(p);
    if(original?.key!==sourceKey){
-    original={key:sourceKey,flight:naturalFlight(data,fallback,tunneling)};
+    original={key:sourceKey,flight:naturalFlight(data,fallback,placed)};
     originalFlights.set(p,original);
    }
-   const f=manual?retarget(data,point,tunneling,original.flight):original.flight;
+   const f=manual?retarget(data,point,placed,original.flight):original.flight;
    p.flight=f?{...f,p,inputs:data,manual,spinVector:sandbox&&p.spin!=null?spinVector(p,f.launch):null,
     pose:pitcherPose(f.release,hand,bodyScale)}:null;
-   if(tunneling&&!manual)p.target=f?{x:f.end[0]*12,y:(f.end[1]-Y)*12}:{...point};
+   if(placed&&!manual)p.target=f?{x:f.end[0]*12,y:(f.end[1]-Y)*12}:{...point};
    p.cacheKey=key;
   }
  }
@@ -1467,11 +1515,17 @@ function buildFlights(){
  $('unavailable').hidden=!missing.length;
  if(missing.length){
   stop();
-  $('unavailable').textContent='No physical flight fits the speed and location for '+missing.map(p=>p.name).join(', ')+'. Try another location or pitch.';
+  $('unavailable').textContent='No physical flight fits the speed and location for '+[...new Set(missing.map(p=>p.name))].join(', ')+
+   (atBat?'. Choose New AB or adjust the pitch inputs.':'. Try another location or pitch.');
  }
  for(const el of [canvas,$('camTools'),$('readout'),$('play').parentElement])el.hidden=!!missing.length;
  $('comparison').hidden=!tunneling||items.length<2||!!missing.length;
  $('distance').textContent=(mound===60.5?'60 ft 6 in':mound+' ft')+' mound';
+ if(atBat){
+  $('speeds').replaceChildren();
+  $('spinView').hidden=true;
+  return;
+ }
  // Flight diagnostics remain internal.
  const calibration=paths.filter(f=>f.source!=='Modeled');
  const source=calibration.length?' Drag estimated using '+calibration.map(f=>
@@ -1518,8 +1572,10 @@ function showRotation(frame){
 }
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
- const state=readyUntil?'Get ready…':frame.local>=1?'':frame.local===0?'Release':'In flight';
+ const reveal=atBat&&!frame.neutral?num(atBat[frame.slot].v)+' mph at release':'';
+ const state=readyUntil?'Get ready…':frame.local>=1?reveal:frame.local===0?'Release':'In flight';
  if($('flightState').textContent!==state)$('flightState').textContent=state;
+ if(atBat)return;
  for(const [j,f] of paths.entries()){
   const el=$('speeds').children[j];
   el.hidden=frame.local>=1||elapsed>=f.seconds||(tunneling&&sequence&&j!==frame.slot);
@@ -1540,10 +1596,15 @@ function paint(){
  $('time').value=Math.round(phase*1000);
  const frame=frameAt(phase);
  showSpeeds(frame);
- if(sandbox)showRotation(frame);
- if(tunneling){
-  const caption=pair.length===1?pair[0].name:sequence?'Pitch '+(frame.slot+1)+' of '+pair.length+(frame.neutral?'':' · '+pair[frame.slot].name)+
-   (frame.waiting&&!previewing?' · Next in '+num(frame.remaining)+' s':''):pair.length+' pitches overlaid';
+ if(sandbox&&!atBat)showRotation(frame);
+ if(atBat)showAtBat(frame);
+ if(plateMode()){
+  let caption;
+  if(sequential()){
+   caption='Pitch '+(frame.slot+1)+' of '+paths.length;
+   if(!frame.neutral)caption+=' · '+paths[frame.slot].p.name;
+   if(frame.waiting&&!previewing)caption+=' · Next in '+num(frame.remaining)+' s';
+  }else caption=pair.length===1?pair[0].name:pair.length+' pitches overlaid';
   if($('pairStatus').textContent!==caption)$('pairStatus').textContent=caption;
  }
  const finished=previewing||phase>=1.2;
@@ -1571,7 +1632,7 @@ function animate(now){
   if(!$('loop').checked)stop();
   else{
    hold=elapsed-duration-reveal;
-   const pause=tunneling&&sequence?gap:1.65;
+   const pause=sequential()?gap:1.65;
    if(hold+reveal>=pause){phase=0;hold=0}
   }
  }
@@ -1592,7 +1653,7 @@ $('time').oninput=e=>{stop();previewing=false;phase=+e.target.value/1000;paint()
 function changeTiming(){
  const old=paths.length?frameAt(phase):null;
  speed=Number($('speed').value);gap=Number($('gap').value);
- if(old&&tunneling&&sequence&&phase<1){
+ if(old&&sequential()&&phase<1){
   const frame=frameAt(phase);
   phase=old.waiting?(frame.starts[old.slot+1]-Math.min(old.remaining,gap)/speed)/frame.total:
    (frame.starts[old.slot]+old.local*old.seconds)/frame.total;
@@ -1692,7 +1753,7 @@ canvas.addEventListener('keydown',e=>{
  updateCamera()
 });
 function select(list){
- if(!list.length||tunneling)return;
+ if(!list.length||plateMode())return;
  if(list.length!==current.length||list.some((p,j)=>p!==current[j])){
   pair=[];individual=null;if(!sandbox)manualAim=false;
  }
@@ -1728,7 +1789,7 @@ function choices(){
 $('full').onclick=()=>select(pitches.slice());
 // Save only deliberate aim and slot changes, never camera/animation state.
 function layoutChanged(){
- if(!sandbox)return;
+ if(!sandbox||atBat)return;
  if(!tunneling){sandbox.onLayout({aim:manualAim?{...aim}:null});return;}
  sandbox.onLayout({tunnel:pair.map(p=>({
   key:p.id,manual:p.manual,...(p.manual?p.target:p.fallback)
@@ -1744,7 +1805,7 @@ function setTarget(h,v){
  displayTarget();paint()
 }
 function displayTarget(){
- if(!current.length)return;
+ if(atBat||!current.length)return;
  const auto=!tunneling&&!manualAim&&paths.length>0;
  const point=tunneling?pair[slot].target:auto?paths[0].aim:aim;
  const points=tunneling?pair.map(p=>p.target):auto?paths.map(f=>f.aim):[point];
@@ -2007,27 +2068,75 @@ function moveSlot(to){
 $('earlier').onclick=()=>moveSlot(slot-1);
 $('later').onclick=()=>moveSlot(slot+1);
 $('swap').onclick=()=>moveSlot(1-slot);
-function displayMode(isFlat,compare=false){
- stop();flat=isFlat;tunneling=compare;previewing=false;
+// Derive the reveal from the timeline so scrubbing, restarting and looping
+// never show upcoming pitches, including repeats of a previous pitch.
+let abRevealed=-1;
+function showAtBat(frame){
+ const completed=frame.slot+(frame.neutral?0:1);
+ if(completed===abRevealed)return;
+ abRevealed=completed;
+ const dots=$('abDots'),log=$('abLog');
+ dots.replaceChildren();log.replaceChildren();
+ let inside=0;
+ for(const [i,p] of atBat.entries()){
+  const row=document.createElement('li'),number=document.createElement('b'),name=document.createElement('span');
+  number.textContent=i+1;
+  row.append(number,name);
+  if(i<completed){
+   const {x,y}=p.target;
+   const inZone=abs(x)<=8.5&&abs(y)<=12;
+   if(inZone)inside++;
+   row.style.setProperty('--pitch',p.col);
+   name.textContent=p.name;
+   const speed=document.createElement('small');
+   speed.textContent=num(p.v)+' mph';
+   row.append(speed);
+   const point=document.createElementNS($('abMap').namespaceURI,'g');
+   point.setAttribute('transform','translate('+(-x)+' '+(-y)+')');
+   const ball=document.createElementNS(point.namespaceURI,'circle'),label=document.createElementNS(point.namespaceURI,'text');
+   ball.setAttribute('r','2');ball.setAttribute('fill',p.col);
+   label.textContent=i+1;label.setAttribute('y','.7');
+   point.append(ball,label);dots.append(point);
+   row.setAttribute('aria-label','Pitch '+(i+1)+', '+p.name+', '+speed.textContent+', '+(inZone?'in zone':'outside zone')+
+    ', '+num(abs(x))+' inches '+(x>0?'left':'right')+', '+num(abs(y))+' inches '+(y>0?'up':'down'));
+  }else name.textContent='Pitch '+(i+1);
+  log.append(row);
+ }
+ $('abCount').textContent=completed?inside+' of '+completed+' in zone':'4 pitches';
+}
+function displayMode(isFlat,compare=false,throws=null){
+ stop();flat=isFlat;tunneling=compare;atBat=throws;previewing=false;
 
  phase=1.2;
  $('overview').classList.toggle('flat',flat);
  $('overview').classList.toggle('tunneling',tunneling);
  $('simulation').hidden=flat;$('plot').hidden=!flat;
  $('flat').setAttribute('aria-pressed',flat);
- $('three').setAttribute('aria-pressed',!flat&&!tunneling);
+ $('three').setAttribute('aria-pressed',!flat&&!plateMode());
+ if(sandbox){
+  $('simulateAB').setAttribute('aria-pressed',!!atBat);
+  $('newAB').hidden=$('abPanel').hidden=!atBat;
+  $('targetPanel').hidden=$('tunnelPlayback').hidden=$('notes').hidden=!!atBat;
+ }
  $('tunneling').setAttribute('aria-pressed',tunneling);
  $('targetTitle').textContent=tunneling?'Plate locations':'Aim point';
  $('target').setAttribute('visibility',tunneling?'hidden':'visible');
  $('locations').setAttribute('visibility',tunneling?'visible':'hidden');
- for(const id of ['pairChoices','pairBar','comparison'])$(id).hidden=!tunneling;
- $('pitchList').hidden=tunneling;
+ for(const id of ['pairChoices','comparison'])$(id).hidden=!tunneling;
+ $('pitchList').hidden=plateMode();
+ $('pairBar').hidden=!plateMode();
  $('origin').textContent=tunneling?'':sharedNote;
- $('gapLabel').hidden=!(tunneling&&sequence);
+ $('gapLabel').hidden=!sequential();
  $('breakHint').lastChild.textContent='Dotted lines · movement from the gravity guide';
  $('grayHint').lastChild.textContent=tunneling&&sequence?'Gravity guide for the active pitch':'Gravity guide for the fastest pitch';
  if(!current.length)return;
- if(tunneling){
+ if(atBat){
+  abRevealed=-1;
+  $('pairStatus').textContent='';
+  buildFlights();
+  $('abPanel').hidden=!paths.length;
+  start(true);
+ }else if(tunneling){
   if(!pair.length)initializePair();
   updatePair();
  }else{
@@ -2112,6 +2221,11 @@ $('period').onchange=()=>{
 $('flat').onclick=()=>displayMode(true);
 $('three').onclick=()=>displayMode(false);
 $('tunneling').onclick=()=>displayMode(false,true);
+if(sandbox)$('simulateAB').onclick=$('newAB').onclick=()=>{
+ if(!active()||!pitches.length)return;
+ displayMode(false,false,randomAtBat(pitches));
+ $('simulation').scrollIntoView({block:'nearest'});
+};
 const block=$('module');
 function expanded(value){
  host.classList.toggle('expanded',value);
