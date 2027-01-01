@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {eligible,flightData}=require('../arsenal.js');
+const {eligible,flightData,targetBounds}=require('../arsenal.js');
 const player={id:'p1'};
 for(const role of ['admin','pitching_coach','player_parent']){
  assert.equal(eligible(true,role,'p1',player,'p1'),true);
@@ -289,3 +289,9 @@ closeTo(moved.drag,initial.drag);
 closeTo(moved.end[1],2.6+10/12);
 assert.ok(Math.abs(initial.seconds-moved.seconds)>.00005);
 assert.ok(Math.abs(initial.launch.vertical-moved.launch.vertical)>.5);
+
+assert.deepEqual(targetBounds([{x:0,y:0}],false),{x:16,y:14});
+assert.deepEqual(targetBounds([{x:0,y:0}],true),{x:16,y:30});
+assert.deepEqual(targetBounds([{x:16,y:30},{x:-16,y:-30}],true),{x:16,y:30});
+assert.ok(targetBounds([{x:0,y:-34}],true).y>=34);
+assert.match(script,/<option value="1" selected>Real time/);

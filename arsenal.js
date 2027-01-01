@@ -347,6 +347,11 @@ function comparison(a,b){
 }
 // The gap is wall-clock time after the ball reaches home. Slow motion
 // stretches the pitch only. Phase 1 is always the final plate crossing.
+function targetBounds(points,tunneling){
+ const vertical=tunneling?30:14;
+ const zoom=Math.max(1,...points.map(p=>Math.max(Math.abs(p.x)/16,Math.abs(p.y)/vertical)));
+ return {x:Math.ceil(16*zoom-1e-7),y:Math.ceil(vertical*zoom-1e-7)};
+}
 function playback(paths,sequence,progress,speed=1,gap=2.5){
  const sequential=sequence&&paths.length>1;
  const pause=gap/speed,starts=[];
@@ -508,7 +513,7 @@ function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
  return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={targetBounds,eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -598,7 +603,7 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=spin2">
 <div class="segments views" role="group" aria-label="Camera presets"><button type="button" data-mode="pitcher" aria-pressed="false">Pitcher</button><button type="button" data-mode="catcher" aria-pressed="true">Catcher</button><button type="button" data-mode="rhb" aria-pressed="false" title="Right-handed batter">RHB</button><button type="button" data-mode="lhb" aria-pressed="false" title="Left-handed batter">LHB</button><button type="button" data-mode="side" aria-pressed="false">Side</button><button type="button" data-mode="top" aria-pressed="false">Overhead</button><button type="button" data-mode="wide" aria-pressed="false">Wide</button><button type="button" data-mode="auto" aria-pressed="false">Auto zoom</button></div>
 <div class="tools"><label class="check"><input type="checkbox" id="noSpin">No-spin guide</label><label class="check"><input type="checkbox" checked id="dots">Break lines</label><label class="check"><input type="checkbox" id="loop">Loop</label></div>
 </nav>
-<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="30">1/30 speed</option><option value="10">1/10 speed</option><option value="6" selected>1/6 speed</option><option value="3">1/3 speed</option><option value="1">Real time</option></select></div>
+<div class="player"><button type="button" id="play">Play</button><button type="button" id="replay" aria-label="Replay from release" title="Replay from release">Restart</button><input id="time" type="range" min="0" max="1200" step="1" aria-label="Flight timeline" value="0"><select id="speed" aria-label="Playback speed"><option value="30">1/30 speed</option><option value="10">1/10 speed</option><option value="6">1/6 speed</option><option value="3">1/3 speed</option><option value="1" selected>Real time</option></select></div>
 <canvas tabindex="0" id="field" width="1600" height="740" aria-label="Simulated pitch paths from the mound to home plate. Drag or use arrow keys to pan by default; select Rotate to orbit, and scroll or pinch to zoom. Home resets the view."></canvas>
 <div id="readout">
 ${sandbox?`<div id="spinView" hidden>
@@ -664,10 +669,10 @@ ${sandbox?`<div id="spinView" hidden>
 <p class="soft" id="targetHelp">Drag the target or use the sliders.</p>
 <svg id="pad" viewBox="-143 -132 286 264" role="img" aria-label="Aim point from the catcher's perspective. Use the horizontal and vertical sliders for keyboard control.">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#95c2d2" stroke-opacity=".13"/></pattern></defs>
-<rect width="286" height="264" x="-143" y="-132" fill="url(#grid)"/>
+<rect id="targetGrid" width="286" height="264" x="-143" y="-132" fill="url(#grid)"/>
 <text id="aimView" x="0" y="-112" text-anchor="middle">CATCHER’S VIEW</text>
 <path d="M-68 -96H68V96H-68Z" stroke="#a5c8d5" stroke-width="1.6" fill="#5fbbcf" fill-opacity=".08"/><path d="M-22.667 -96V96M22.667 -96V96M-68 -32H68M-68 32H68" fill="none" stroke="#7797a8" stroke-width="1.2"/>
-<path d="M-34 107H34V114L0 123L-34 114Z" fill="#abc1ce" opacity=".7"/>
+<path id="padPlate" d="M-34 107H34V114L0 123L-34 114Z" fill="#abc1ce" opacity=".7"/>
 <path id="cross" stroke="#4ee6d6" stroke-width="1.2" stroke-dasharray="3 5" opacity=".72" />
 <g id="aims"></g><g id="target" class="marker"><circle r="12" fill="#0c303f" stroke="#4ee6d6" stroke-width="2.5"/><circle r="5" fill="#fff"/></g>
 <g id="locations" visibility="hidden">
@@ -691,7 +696,7 @@ const {sin,cos,PI,abs,min,max}=Math, white='#f1f7fa',ice='#b4c9d6',teal='#48dfcd
 
 let pitches=[],releaseX,releaseY,hand,L,flat=false,shared,sharedNote;
 let tunneling=false,sequence=false,slot=0,pair=[],paths=[];
-let compareSlots=[0,1],speed=6,gap=2.5,previewing=false;
+let compareSlots=[0,1],speed=Number($('speed').value),gap=2.5,previewing=false;
 let mound=sandbox?sandbox.draft.mound:moundDistance(player),rubber=mound-PLATE_FT;
 if(sandbox)$('moundChoice').parentElement.hidden=true;
 $('moundChoice').value=String(mound);
@@ -1259,7 +1264,7 @@ function draw(items,progress,mode=defaultView,breaks=true,showNoSpin=false){
  ctx.restore();
  return {mirror,ref,view,scale,dx,dy};
 }
-let current=pitches.slice(),mode=defaultView,phase=1.2,running=false,raf=0,last=0,hold=0,projection,orientation=-1;
+let current=pitches.slice(),mode=defaultView,phase=1.2,running=false,raf=0,readyUntil=0,last=0,hold=0,projection,orientation=-1;
 // Explain the constraint used for each individual flight. A draggable
 // hypothetical endpoint must not be labeled as the original TrackMan throw.
 function describeFlight(f){
@@ -1513,7 +1518,7 @@ function showRotation(frame){
 }
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
- const state=frame.local>=1?'':frame.local===0?'Release':'In flight';
+ const state=readyUntil?'Get ready…':frame.local>=1?'':frame.local===0?'Release':'In flight';
  if($('flightState').textContent!==state)$('flightState').textContent=state;
  for(const [j,f] of paths.entries()){
   const el=$('speeds').children[j];
@@ -1548,10 +1553,12 @@ function paint(){
  if(orientation!==projection.mirror){orientation=projection.mirror;displayTarget()}
 }
 function stop(){
- running=false;cancelAnimationFrame(raf);hold=0;
+ running=false;cancelAnimationFrame(raf);hold=0;readyUntil=0;
 }
 function animate(now){
  if(!running||!active()){stop();return;}
+ if(now<readyUntil){raf=requestAnimationFrame(animate);return;}
+ readyUntil=0;
  const dt=Math.max(0,(now-last)/1000);last=now;
  const frame=frameAt(phase),duration=frame.total*speed;
  // Wall-clock deltas keep Real time independent of display refresh rate.
@@ -1574,7 +1581,9 @@ function animate(now){
 function start(reset=false){
  if(flat||!current.length||!paths.length||!active())return;
  stop();if(phase>=1.2||reset||previewing)phase=0;previewing=false;
- last=performance.now();running=true;paint();raf=requestAnimationFrame(animate)
+ // Hold the current frame once per start, independent of speed and sequence gaps.
+ readyUntil=performance.now()+500;
+ last=readyUntil;running=true;paint();raf=requestAnimationFrame(animate)
 }
 function toggle(){if(running){stop();paint()}else start()}
 $('play').onclick=toggle;$('replay').onclick=()=>start(true);
@@ -1742,13 +1751,16 @@ function displayTarget(){
  const varied=auto&&points.some(pt=>Math.hypot(pt.x-point.x,pt.y-point.y)>.05);
  // Expand instead of clipping real pitches to the draggable default zone.
  if(!dragging){
-  const zoom=max(1,...points.map(p=>max(abs(p.x)/16,abs(p.y)/14)));
-  bounds={x:Math.ceil(16*zoom-1e-7),y:Math.ceil(14*zoom-1e-7)};
+  bounds=targetBounds(points,tunneling);
   for(const [id,value] of [['h',bounds.x],['v',bounds.y]]){
    $(id).min=-value;$(id).max=value;
   }
-  const w=bounds.x*8+16,h=bounds.y*8+25;
+  const w=bounds.x*8+(tunneling?22:16),h=bounds.y*8+(tunneling?48:25);
   $('pad').setAttribute('viewBox',[-w,-h,w*2,h*2].join(' '));
+  const grid=$('targetGrid');
+  grid.setAttribute('x',-w);grid.setAttribute('width',2*w);
+  grid.setAttribute('y',-h);grid.setAttribute('height',2*h);
+  $('padPlate').setAttribute('transform','translate(0 '+(h-137)+')');
   $('aimView').setAttribute('y',-h+14);
  }
  $('aims').replaceChildren();
@@ -1763,7 +1775,7 @@ function displayTarget(){
  if(tunneling){
   for(const [j,p] of pair.entries()){
    const m=$('point'+j);
-   m.setAttribute('transform','translate('+8*orientation*p.target.x+' '+(-8*p.target.y)+')');
+   m.setAttribute('transform','translate('+8*orientation*p.target.x+' '+(-8*p.target.y)+') scale(1.45)');
    m.setAttribute('fill',p.col);
    m.classList.toggle('selected',slot===j);
    $('slot'+j).setAttribute('aria-pressed',String(slot===j));
@@ -1823,7 +1835,7 @@ drag($('pad'),(e,first)=>{
   const d=pair.map(item=>Math.hypot(p.x-8*orientation*item.target.x,p.y+8*item.target.y));
   const hit=d.indexOf(Math.min(...d));
   // Selecting an existing dot must not round or override its recorded angle.
-  if(d[hit]<=16){selectSlot(d[slot]<=d[hit]?slot:hit);return;}
+  if(d[hit]<=22){selectSlot(d[slot]<=d[hit]?slot:hit);return;}
  }
  targetPreview(orientation*p.x/8,-p.y/8)
 });
