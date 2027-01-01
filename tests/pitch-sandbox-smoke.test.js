@@ -155,25 +155,26 @@ assert.match(viewer,/const name=dzEscapeText\(p.name\)/);
 assert.match(fs.readFileSync('prepare-firebase-hosting.sh','utf8'),/pitch-sandbox.js pitch-sandbox.css/);
 console.log('Pitch Sandbox roles, library isolation, custom inputs, mirrored targets and shared flight checks passed.');
 
-// Four independent throws from the sandbox, with a separate target per
-// occurrence, even for a single-pitch arsenal. No edits to the source mix.
-const {randomAtBat,playback,flightColor}=require('../arsenal.js');
+// Every pitch is taken. The zone includes its edges, and only the first
+// third strike or fourth ball can end the sequence.
+const {calledPitch,randomAtBat,playback,flightColor}=require('../arsenal.js');
+const fullCount={balls:3,strikes:2};
+assert.deepEqual(calledPitch(fullCount,{x:-8.5,y:12}),{balls:3,strikes:3,call:'Strike 3',outcome:'Strikeout'});
+assert.deepEqual(calledPitch(fullCount,{x:8.501,y:0}),{balls:4,strikes:2,call:'Ball 4',outcome:'Walk'});
+assert.equal(calledPitch(fullCount,{x:0,y:-12.001}).outcome,'Walk');
 let seed=214;
 const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 assert.deepEqual(randomAtBat([],random),[]);
 const pool=sandboxData(draft).pitches;
 const snapshot=JSON.stringify(pool);
 const one=randomAtBat(pool.slice(0,1),random);
-assert.equal(one.length,4);
 assert.ok(one.every(p=>p.id===pool[0].id&&p.manual));
-assert.equal(new Set(one.map(p=>p.target)).size,4);
-assert.equal(new Set(one.map(p=>JSON.stringify(p.target))).size,4);
-const seen=new Set(),locations=new Set();
-for(let i=0;i<120;i++){
+assert.equal(new Set(one.map(p=>p.target)).size,one.length);
+const seen=new Set(),locations=new Set(),examples=new Map();
+for(let i=0;i<2000;i++){
  const ab=randomAtBat(pool,random);
- assert.equal(ab.length,4);
- assert.ok(new Set(ab.map(p=>p.id)).size>=2);
- for(const p of ab){
+ let balls=0,strikes=0;
+ for(const [j,p] of ab.entries()){
   const original=pool.find(q=>q.id===p.id);
   assert.ok(original&&original!==p);
   assert.equal(p.v,original.v);
@@ -181,23 +182,43 @@ for(let i=0;i<120;i++){
   const {x,y}=p.target;
   assert.ok(Math.abs(x)<=14&&Math.abs(y)<=21);
   seen.add(p.id);
-  locations.add(x< -8.5?'left':x>8.5?'right':y< -12?'low':y>12?'high':'zone');
+  const location=x< -8.5?'left':x>8.5?'right':y< -12?'low':y>12?'high':'zone';
+  locations.add(location);
+  const call=location==='zone'?'Strike '+(++strikes):'Ball '+(++balls);
+  const outcome=balls===4?'Walk':strikes===3?'Strikeout':'';
+  assert.deepEqual(p.count,{balls,strikes,call,outcome});
+  assert.equal(!!outcome,j===ab.length-1);
  }
+ examples.set(ab.at(-1).count.outcome+ab.length,ab);
 }
 assert.equal(seen.size,pool.length);
 assert.equal(locations.size,5);
-const four=randomAtBat(pool,random).map(p=>retarget(p,p.target,true,naturalFlight(p,p.fallback,true)));
-const timeline=progress=>playback(four,true,progress,1,2.5);
-const {starts,total}=timeline(0);
-for(const [i,flight] of four.entries()){
- near(flight.end[0]*12,flight.p.target.x,.01);
- near((flight.end[1]-2.6)*12,flight.p.target.y,.01);
- const before=timeline((starts[i]+flight.seconds*.99)/total);
- const after=timeline(i===3?1:(starts[i]+flight.seconds+.01)/total);
- assert.equal(before.slot,i);
- assert.equal(after.slot,i);
- assert.equal(flightColor(before,flight.p),'#ffffff');
- assert.equal(flightColor(after,flight.p),flight.p.col);
+assert.deepEqual([...examples.keys()].sort(),['Strikeout3','Strikeout4','Strikeout5','Strikeout6','Walk4','Walk5','Walk6']);
+for(const ab of examples.values()){
+ const flights=ab.map(p=>retarget(p,p.target,true,naturalFlight(p,p.fallback,true)));
+ const timeline=progress=>playback(flights,true,progress,1,2.5);
+ const {starts,total}=timeline(0);
+ for(const [i,flight] of flights.entries()){
+  near(flight.end[0]*12,flight.p.target.x,.01);
+  near((flight.end[1]-2.6)*12,flight.p.target.y,.01);
+  const before=timeline((starts[i]+flight.seconds*.99)/total);
+  const after=timeline(i===ab.length-1?1:(starts[i]+flight.seconds+.01)/total);
+  assert.equal(before.slot,i);
+  assert.equal(after.slot,i);
+  assert.equal(flightColor(before,flight.p),'#ffffff');
+  assert.equal(flightColor(after,flight.p),flight.p.col);
+ }
 }
 assert.equal(JSON.stringify(pool),snapshot);
-console.log('Four-pitch at-bats, mixed and single-pitch arsenals, random plate locations and reveal timing passed.');
+// Use broad comparisons rather than asserting exact sequencing frequencies.
+const mixPool=pool.slice(0,3);
+const behind=[],ahead=[];
+for(let i=0;i<3000;i++){
+ const ab=randomAtBat(mixPool,random);
+ if(ab[1].count.balls===2)behind.push(ab[2]);
+ if(ab[1].count.strikes===2)ahead.push(ab[2]);
+}
+const fraction=(list,test)=>list.filter(test).length/list.length;
+assert.ok(fraction(behind,p=>p.v===90)>fraction(ahead,p=>p.v===90)+.15);
+assert.ok(fraction(behind,p=>p.count.strikes===1)>fraction(ahead,p=>p.count.strikes===3)+.2);
+console.log('Count-aware sequencing, variable at-bat lengths, walks, strikeouts and plate reveals passed.');

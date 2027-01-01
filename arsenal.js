@@ -349,33 +349,75 @@ function makeSlot(p,fallback){
  const {flight,cacheKey,...source}=p;
  return {...source,manual:false,fallback:{...fallback},target:{...fallback}};
 }
-// Draw from the whole sandbox arsenal, including custom pitches with the
-// same name. Each throw gets its own target and flight cache.
+// Take every pitch. Use the same 17 × 24 inch rectangle as the chart.
+// Precompute the calls once so a replay or seek cannot change the result.
+function calledPitch({balls,strikes},{x,y}){
+ const strike=Math.abs(x)<=8.5&&Math.abs(y)<=12;
+ if(strike)strikes++;else balls++;
+ const outcome=strikes===3?'Strikeout':balls===4?'Walk':'';
+ return {balls,strikes,outcome,call:strike?'Strike '+strikes:'Ball '+balls};
+}
+// These are illustrative choices, independent of player data or pitch names.
+// Relative speed groups keep the same approach for youth and custom arsenals.
+function chooseABPitch(pitches,hardSpeed,history,{balls,strikes},random){
+ const last=history.at(-1);
+ const pick=list=>list[Math.floor(random()*list.length)];
+ if(pitches.length===1)return pitches[0];
+ const hard=p=>p.v>=hardSpeed;
+ let hardChance=balls>strikes ? .76 : strikes>balls ? .42 : .60;
+ if(balls-strikes>=2)hardChance=balls===3&&strikes===0 ? .91 : .82;
+ else if(last){
+  // Change speeds after an elevated heater, or come back hard after going soft.
+  if(hard(last)&&last.target.y>4)hardChance-=.21;
+  else if(!hard(last))hardChance+=.14;
+ }
+ const wantHard=random()<hardChance;
+ // Allow double-ups but usually break a run of the same pitch.
+ const change=last&&last.id===history.at(-2)?.id&&random()<(balls>strikes ? .3 : .85);
+ const choices=change?pitches.filter(p=>p.id!==last.id):pitches;
+ const preferred=choices.filter(p=>hard(p)===wantHard);
+ return pick(preferred.length?preferred:choices);
+}
+function abTarget(p,hardSpeed,history,{balls,strikes},random){
+ const last=history.at(-1);
+ const attack=balls-strikes>=2;
+ const full=balls===3&&strikes===2;
+ const chaseChance=attack||full ? .04 : strikes===2&&balls<2 ? .56 : strikes>balls ? .27 : .11;
+ const chase=random()<chaseChance;
+ const ride=p.v>=hardSpeed&&p.i>=11;
+ let upChance=p.v>=hardSpeed&&p.i>6 ? .31 : .09;
+ if(ride)upChance=last?.target.y< -4 ? .9 : .72;
+ // Work toward the pitch's movement side or cross to the other edge.
+ // Target in inches from center, then add independent command variation.
+ const spread=radius=>(random()+random()-1)*radius;
+ const clamp=(n,limit)=>Math.max(-limit,Math.min(limit,n));
+ let point;
+ for(let attempt=0;attempt<12;attempt++){
+  const up=random()<upChance;
+  const side=p.h&&random()<.64?Math.sign(p.h):random()<.5?-1:1;
+  const wide=chase&&Math.abs(p.h)>9&&random()<.45;
+  const aimX=wide?11:attack?3.8:full?5:5.6;
+  const aimY=chase&&!wide?14.5:attack?4.5:full?6:7;
+  point={x:clamp(side*aimX+spread(9),14),y:clamp((up?1:-1)*aimY+spread(12),21)};
+  if(history.every(t=>Math.hypot(t.target.x-point.x,t.target.y-point.y)>4))break;
+ }
+ return point;
+}
 function randomAtBat(pitches,random=Math.random){
  if(!pitches.length)return [];
- const pick=list=>list[Math.floor(random()*list.length)];
- const draws=Array.from({length:4},()=>pick(pitches));
- if(pitches.length>1&&draws.every(p=>p===draws[0])){
-  draws[Math.floor(random()*draws.length)]=pick(pitches.filter(p=>p!==draws[0]));
- }
- // Synthetic locations in inches from center. Favor the zone and allow
- // misses on all four edges. Keep the numbered markers distinguishable.
- const between=(lo,hi)=>lo+(hi-lo)*random();
- const side=()=>random()<.5?-1:1;
- const targets=[];
- return draws.map(p=>{
+ const hardSpeed=Math.max(...pitches.map(p=>p.v))-4;
+ const history=[];
+ let count={balls:0,strikes:0};
+ while(!count.outcome){
+  const p=chooseABPitch(pitches,hardSpeed,history,count,random);
   const item=makeSlot(p,{x:0,y:0});
   item.manual=true;
-  for(let attempt=0;attempt<20;attempt++){
-   const roll=random();
-   const x=roll<.8?between(-8.5,8.5):side()*between(9,14);
-   const y=roll<.6||roll>=.8?between(-12,12):side()*between(12.5,21);
-   item.target={x,y};
-   if(targets.every(t=>Math.hypot(t.x-x,t.y-y)>4.5))break;
-  }
-  targets.push(item.target);
-  return item;
- });
+  item.target=abTarget(p,hardSpeed,history,count,random);
+  count=calledPitch(count,item.target);
+  item.count=count;
+  history.push(item);
+ }
+ return history;
 }
 function targetBounds(points,tunneling){
  const vertical=tunneling?30:14;
@@ -545,7 +587,7 @@ function pitcherPose({releaseX,releaseY,extension,mound=60.5},hand,size=1){
  return {world,ground,waist,spine,right,upper,head,shoulder,elbow,wrist,tip,legs:[leg(false),leg(true)]};
 }
 
-if(typeof module!=='undefined'&&module.exports){module.exports={randomAtBat,targetBounds,eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={calledPitch,randomAtBat,targetBounds,eligible,flightData,trajectory,comparison,playback,flightColor,moundDistance,releaseDistance,suggestedTarget,naturalFlight,retarget,spinBreak,sandboxData,clockLabel,rotation,spinVector,seam,pitcherPose};return;}
 
 const button=document.getElementById('tab-arsenal-btn');
 const panel=document.getElementById('panel-arsenal');
@@ -608,7 +650,7 @@ function mount(root,active,player,sandbox=null){
 const host=root.host;
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=ab1">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=ab2">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
@@ -617,7 +659,7 @@ root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=ab1">
 <h2>Arsenal</h2>
 <div class="segments" role="group" aria-label="Movement view">
 <button type="button" aria-pressed="false" id="flat">2D Movement</button><button type="button" aria-pressed="true" id="three">3D Arsenal</button><button type="button" aria-pressed="false" id="tunneling">Pitch Tunneling</button>
-${sandbox?'<button type="button" id="simulateAB" aria-pressed="false" title="Play four random pitches from this arsenal">Simulate AB</button>':''}
+${sandbox?'<button type="button" id="simulateAB" aria-pressed="false" title="Set up an at-bat with this arsenal">Simulate AB</button>':''}
 </div>
 <button type="button" id="expand" title="Toggle full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>Full screen</span></button>
 </div>
@@ -673,7 +715,7 @@ ${sandbox?`<div id="spinView" hidden>
 <section class="arsenal panel" id="pitchList"><div class="row"><div class="name"><h2>Pitch selection</h2><span class="soft">Select any combination or use Solo.</span></div><button type="button" id="full" aria-pressed="true">Full arsenal</button></div><div id="choices"></div></section>
 </section>
 ${sandbox?`<section class="panel" id="abPanel" hidden aria-label="Simulated at-bat">
-<div class="row"><h2>At-bat</h2><span id="abCount"></span></div>
+<div class="row"><h2>At-bat</h2><span id="abCount" role="status"></span></div>
 <div id="abChart">
 <svg id="abMap" viewBox="-18 -25 36 50" aria-label="Completed pitch locations from the catcher’s view" role="img">
 <path d="M-8.5 -12H8.5V12H-8.5Z" fill="#5fbbcf18" stroke="#b9d6df" stroke-width=".32"/>
@@ -684,7 +726,7 @@ ${sandbox?`<section class="panel" id="abPanel" hidden aria-label="Simulated at-b
 <span class="caption">Catcher’s view</span>
 </div>
 <ol id="abLog" aria-live="polite"></ol>
-<p class="soft">Four random pitches. Replay the same sequence or choose New AB to draw again.</p>
+<p class="soft">Every pitch is taken. The ball’s center determines the call. Replay repeats the sequence. New AB sets up a fresh one.</p>
 </section>`:''}
 <aside class="panel" id="targetPanel"><div class="row"><h2 id="targetTitle">Aim point</h2><button type="button" id="center" class="center">Center</button></div>
 <div id="pairChoices" hidden>
@@ -1573,7 +1615,7 @@ function showRotation(frame){
 function showSpeeds(frame){
  const elapsed=frame.local*frame.seconds;
  const reveal=atBat&&!frame.neutral?num(atBat[frame.slot].v)+' mph at release':'';
- const state=readyUntil?'Get ready…':frame.local>=1?reveal:frame.local===0?'Release':'In flight';
+ const state=readyUntil?'Get ready…':frame.local>=1?reveal:frame.local===0?(atBat?'Ready':'Release'):'In flight';
  if($('flightState').textContent!==state)$('flightState').textContent=state;
  if(atBat)return;
  for(const [j,f] of paths.entries()){
@@ -1597,18 +1639,27 @@ function paint(){
  const frame=frameAt(phase);
  showSpeeds(frame);
  if(sandbox&&!atBat)showRotation(frame);
- if(atBat)showAtBat(frame);
+ const score=atBat?showAtBat(frame):'';
  if(plateMode()){
   let caption;
   if(sequential()){
-   caption='Pitch '+(frame.slot+1)+' of '+paths.length;
-   if(!frame.neutral)caption+=' · '+paths[frame.slot].p.name;
+   if(atBat){
+    const pitch=atBat[frame.slot];
+    caption=score+' · ';
+    if(!running&&phase===0)caption+='Press Play to start';
+    else if(frame.neutral)caption+='Pitch '+(frame.slot+1);
+    else caption+=pitch.name+' · '+pitch.count.call;
+   }else{
+    caption='Pitch '+(frame.slot+1)+' of '+paths.length;
+    if(!frame.neutral)caption+=' · '+paths[frame.slot].p.name;
+   }
    if(frame.waiting&&!previewing)caption+=' · Next in '+num(frame.remaining)+' s';
   }else caption=pair.length===1?pair[0].name:pair.length+' pitches overlaid';
   if($('pairStatus').textContent!==caption)$('pairStatus').textContent=caption;
  }
- const finished=previewing||phase>=1.2;
+ const finished=previewing||phase>=(atBat?1:1.2);
  $('play').textContent=running?'Pause':finished?'Replay':'Play';
+ $('replay').hidden=!!atBat&&phase===0&&!running;
  $('play').classList.toggle('playing',running);
  $('play').parentElement.classList.toggle('finished',!running&&finished);
  if(orientation!==projection.mirror){orientation=projection.mirror;displayTarget()}
@@ -1629,7 +1680,7 @@ function animate(now){
  elapsed+=dt;
  phase=elapsed<duration?elapsed/duration:min(1.2,1+.2*(elapsed-duration)/reveal);
  if(phase>=1.2){
-  if(!$('loop').checked)stop();
+  if(atBat||!$('loop').checked)stop();
   else{
    hold=elapsed-duration-reveal;
    const pause=sequential()?gap:1.65;
@@ -1641,14 +1692,14 @@ function animate(now){
 }
 function start(reset=false){
  if(flat||!current.length||!paths.length||!active())return;
- stop();if(phase>=1.2||reset||previewing)phase=0;previewing=false;
+ stop();if(phase>=(atBat?1:1.2)||reset||previewing)phase=0;previewing=false;
  // Hold the current frame once per start, independent of speed and sequence gaps.
  readyUntil=performance.now()+500;
  last=readyUntil;running=true;paint();raf=requestAnimationFrame(animate)
 }
 function toggle(){if(running){stop();paint()}else start()}
 $('play').onclick=toggle;$('replay').onclick=()=>start(true);
-$('loop').onchange=()=>{if($('loop').checked&&!running)start()};
+$('loop').onchange=()=>{if(!atBat&&$('loop').checked&&!running)start()};
 $('time').oninput=e=>{stop();previewing=false;phase=+e.target.value/1000;paint()};
 function changeTiming(){
  const old=paths.length?frameAt(phase):null;
@@ -2068,41 +2119,40 @@ function moveSlot(to){
 $('earlier').onclick=()=>moveSlot(slot-1);
 $('later').onclick=()=>moveSlot(slot+1);
 $('swap').onclick=()=>moveSlot(1-slot);
-// Derive the reveal from the timeline so scrubbing, restarting and looping
-// never show upcoming pitches, including repeats of a previous pitch.
+// Reveal only completed throws. Neither the list nor the count gives away
+// the length or outcome of the at-bat when starting or seeking backward.
 let abRevealed=-1;
 function showAtBat(frame){
  const completed=frame.slot+(frame.neutral?0:1);
- if(completed===abRevealed)return;
+ const count=atBat[completed-1]?.count;
+ const score=count?.outcome||'Count '+(count?.balls??0)+'–'+(count?.strikes??0);
+ if(completed===abRevealed)return score;
  abRevealed=completed;
  const dots=$('abDots'),log=$('abLog');
  dots.replaceChildren();log.replaceChildren();
- let inside=0;
- for(const [i,p] of atBat.entries()){
+ $('abCount').textContent=score;
+ for(let i=0;i<completed;i++){
+  const p=atBat[i],{x,y}=p.target;
   const row=document.createElement('li'),number=document.createElement('b'),name=document.createElement('span');
   number.textContent=i+1;
-  row.append(number,name);
-  if(i<completed){
-   const {x,y}=p.target;
-   const inZone=abs(x)<=8.5&&abs(y)<=12;
-   if(inZone)inside++;
-   row.style.setProperty('--pitch',p.col);
-   name.textContent=p.name;
-   const speed=document.createElement('small');
-   speed.textContent=num(p.v)+' mph';
-   row.append(speed);
-   const point=document.createElementNS($('abMap').namespaceURI,'g');
-   point.setAttribute('transform','translate('+(-x)+' '+(-y)+')');
-   const ball=document.createElementNS(point.namespaceURI,'circle'),label=document.createElementNS(point.namespaceURI,'text');
-   ball.setAttribute('r','2');ball.setAttribute('fill',p.col);
-   label.textContent=i+1;label.setAttribute('y','.7');
-   point.append(ball,label);dots.append(point);
-   row.setAttribute('aria-label','Pitch '+(i+1)+', '+p.name+', '+speed.textContent+', '+(inZone?'in zone':'outside zone')+
-    ', '+num(abs(x))+' inches '+(x>0?'left':'right')+', '+num(abs(y))+' inches '+(y>0?'up':'down'));
-  }else name.textContent='Pitch '+(i+1);
+  row.style.setProperty('--pitch',p.col);
+  name.textContent=p.name;
+  const speed=document.createElement('small'),call=document.createElement('strong');
+  speed.textContent=num(p.v)+' mph';
+  call.textContent=p.count.call;
+  call.className=p.count.call.startsWith('Strike')?'calledStrike':'calledBall';
+  row.append(number,name,speed,call);
+  const point=document.createElementNS($('abMap').namespaceURI,'g');
+  point.setAttribute('transform','translate('+(-x)+' '+(-y)+')');
+  const ball=document.createElementNS(point.namespaceURI,'circle'),label=document.createElementNS(point.namespaceURI,'text');
+  ball.setAttribute('r','2');ball.setAttribute('fill',p.col);
+  label.textContent=i+1;label.setAttribute('y','.7');
+  point.append(ball,label);dots.append(point);
+  row.setAttribute('aria-label','Pitch '+(i+1)+', '+p.name+', '+speed.textContent+', '+p.count.call+
+   ', '+num(abs(x))+' inches '+(x>0?'left':'right')+', '+num(abs(y))+' inches '+(y>0?'up':'down'));
   log.append(row);
  }
- $('abCount').textContent=completed?inside+' of '+completed+' in zone':'4 pitches';
+ return score;
 }
 function displayMode(isFlat,compare=false,throws=null){
  stop();flat=isFlat;tunneling=compare;atBat=throws;previewing=false;
@@ -2115,6 +2165,7 @@ function displayMode(isFlat,compare=false,throws=null){
  $('three').setAttribute('aria-pressed',!flat&&!plateMode());
  if(sandbox){
   $('simulateAB').setAttribute('aria-pressed',!!atBat);
+  $('loop').parentElement.hidden=!!atBat;
   $('newAB').hidden=$('abPanel').hidden=!atBat;
   $('targetPanel').hidden=$('tunnelPlayback').hidden=$('notes').hidden=!!atBat;
  }
@@ -2135,7 +2186,7 @@ function displayMode(isFlat,compare=false,throws=null){
   $('pairStatus').textContent='';
   buildFlights();
   $('abPanel').hidden=!paths.length;
-  start(true);
+  phase=0;paint();
  }else if(tunneling){
   if(!pair.length)initializePair();
   updatePair();
