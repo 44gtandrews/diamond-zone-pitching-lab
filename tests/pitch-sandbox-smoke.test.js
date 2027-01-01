@@ -10,6 +10,11 @@ for(const role of ['admin','pitching_coach','coach','player_parent','pending',nu
  assert.equal(eligible(false,role),false);
 }
 const draft=starter();
+assert.deepEqual(draft.pitches,[]);
+draft.pitches=[0,1,2].map(i=>newPitch(i,'p'+(i+1),'R'));
+for(const row of draft.pitches)for(const key of ['spin','axis','spinEff','vra','hra','vaa','plateHeight','plateSide','zoneTime']){
+ assert.ok(!(key in row));
+}
 draft.pitches.push({...draft.pitches[0],key:'p4',velo:95.3,hb:0,ivb:0,relSide:0,
  spin:2400,axis:210,vra:0,hra:-3,plateHeight:2.5,plateSide:1,vaa:-6,zoneTime:.43});
 draft.aim={x:9,y:-1};
@@ -51,8 +56,7 @@ assert.ok(Math.abs(naturalFlight(model.pitches[3]).launch.vertical)<1e-6);
 
 // Version 1 arsenals may lack any of the three spin settings. Movement
 // inputs survive mode switches, mirroring and a full database round trip.
-const mix=starter(),fast=mix.pitches[0];
-delete fast.spin;delete fast.axis;delete fast.spinEff;
+const mix={...starter(),pitches:[newPitch(0,'p1','R'),newPitch(1,'p2','R')]},fast=mix.pitches[0];
 assert.deepEqual(cleanArsenal(mix),mix);
 assert.equal(sandboxData(mix).pitches[0].spin,null);
 setMode(fast,'spin');

@@ -34,8 +34,8 @@ const eligible=(authorized,role)=>authorized===true&&['admin','pitching_coach'].
 
 const tiltFromBreak=(hb,ivb)=>hb||ivb?(360+Math.round(Math.atan2(hb,ivb)*360/Math.PI)/2)%360:0;
 function newPitch(index,key,hand,release={}){
- const [name,color,velo,hb,ivb,spin,spinEff]=presets[index],sign=hand==='L'?-1:1;
- return {key,name,color,velo,hb:hb*sign,ivb,spin,spinEff,axis:tiltFromBreak(hb*sign,ivb),relHeight:release.relHeight??5.8,
+ const [name,color,velo,hb,ivb]=presets[index],sign=hand==='L'?-1:1;
+ return {key,name,color,velo,hb:hb*sign,ivb,relHeight:release.relHeight??5.8,
   relSide:release.relSide??1.8*sign,ext:release.ext??6};
 }
 function setMode(p,mode){
@@ -48,7 +48,7 @@ function setMode(p,mode){
 }
 function starter(){
  return {version:1,name:'New arsenal',hand:'R',mound:60.5,aim:null,tunnel:[],
-  pitches:[0,1,2].map(i=>newPitch(i,'p'+(i+1),'R'))};
+  pitches:[]};
 }
 function mirror(draft){
  draft.hand=draft.hand==='R'?'L':'R';
@@ -234,6 +234,7 @@ function mountEditor(state,active,store,saved){
     <div id="pitches" role="group" aria-label="Edit a pitch"></div>
     <select id="add" aria-label="Add pitch from preset"></select>
    </div>
+   <fieldset id="pitchFields">
    <div class="physics">
     <div role="group" aria-label="Movement model for this pitch" id="modes">
      <button type="button" id="movementMode" aria-pressed="true">Movement Mode</button>
@@ -266,6 +267,7 @@ function mountEditor(state,active,store,saved){
      <button type="button" id="remove" class="danger">Remove pitch</button>
     </div>
    </div>
+   </fieldset>
   </section>
   </div>
   <div class="foot"><p>HB and release side are positive to the pitcher’s right. Switching hands mirrors the arsenal.</p>
@@ -325,7 +327,7 @@ function mountEditor(state,active,store,saved){
  }
  function updateBreak(){
   const p=selected();
-  if(p.mode!=='spin')return;
+  if(p?.mode!=='spin')return;
   const estimated=window.DZ_ARSENAL.spinBreak(p,draft.mound);
   for(const key of ['hb','ivb'])$(key).value=String(+estimated[key].toFixed(1));
   $('clock').textContent=window.DZ_ARSENAL.clockLabel(p.axis);
@@ -335,6 +337,12 @@ function mountEditor(state,active,store,saved){
  }
  function showPitch(){
   const p=selected();
+  $('pitchFields').disabled=$('pitchFields').hidden=$('save').disabled=$('toggle').disabled=!p;
+  if(!p){
+   renderTabs();
+   $('pitches').textContent='Add your first pitch to start.';
+   return;
+  }
   const spin=p.mode==='spin';
   $('movementMode').setAttribute('aria-pressed',String(!spin));
   $('spinMode').setAttribute('aria-pressed',String(spin));
@@ -368,14 +376,20 @@ function mountEditor(state,active,store,saved){
   $('name').value=draft.name;$('hand').value=draft.hand;$('mound').value=draft.mound;
   $('advanced').open=false;
   updateSaved();showPitch();
-  result(current?'Saved':'Starter pitches · edit to customize');
+  result(current?'Saved':'');
+  if(selected())mountViewer();
+ }
+ function mountViewer(){
   state.viewer=window.DZ_ARSENAL.mountSandbox(stage,active,draft,change=>{
    if(!active()||busy)return;
    Object.assign(draft,change);dirty();
   });
  }
  function preview(){
-  dirty();updateBreak();
+  dirty();
+  if(!selected())return;
+  updateBreak();
+  if(!state.viewer){mountViewer();return;}
   cancelAnimationFrame(frame);
   frame=requestAnimationFrame(()=>{if(active())state.viewer.update(draft);});
  }
@@ -442,7 +456,7 @@ function mountEditor(state,active,store,saved){
   if((removing||copy)&&!current)return;
   if(removing&&!window.confirm('Delete “'+current.draft.name+'” from your saved arsenals?'+
     (state.dirty?' This also discards unsaved edits.':'')))return;
-  if(!removing&&!valid())return;
+  if(!removing&&(!selected()||!valid()))return;
   const data=removing?null:cleanArsenal(draft);
   if(!removing&&!data){result('Check your arsenal inputs and try again.',true);return;}
   if(copy&&data.name===current.draft.name)data.name=data.name.slice(0,73)+' (copy)';

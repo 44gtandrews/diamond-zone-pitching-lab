@@ -87,11 +87,15 @@ async function main(){
   }
 
   // The personal library is independent of team permissions and player paths.
-  const {starter,newPitch}=require('../pitch-sandbox.js');
+  const {starter,newPitch,setMode}=require('../pitch-sandbox.js');
   const sandboxes=(db,uid)=>collection(db,'pitchSandboxes',uid,'arsenals');
   const saved=(db,uid)=>doc(sandboxes(db,uid),'practice');
-  const setup={...starter(),revision:1,updatedAt:serverTimestamp()};
-  const full={...setup,pitches:Array.from({length:10},(_,i)=>({...newPitch(i,'p'+(i+1),'R'),mode:'spin'}))};
+  const setup={...starter(),pitches:[newPitch(0,'p1','R')],revision:1,updatedAt:serverTimestamp()};
+  const full={...setup,pitches:Array.from({length:10},(_,i)=>{
+    const pitch=newPitch(i,'p'+(i+1),'R');
+    setMode(pitch,'spin');
+    return pitch;
+  })};
   const own=saved(pitching,'pitching-uid');
   await success('pitching coach lists empty sandbox',getDocs(sandboxes(pitching,'pitching-uid')));
   await success('pitching coach saves own arsenal',setDoc(own,setup));
