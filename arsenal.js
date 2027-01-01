@@ -650,13 +650,18 @@ function mount(root,active,player,sandbox=null){
 const host=root.host;
 const cleanup=new AbortController(),{signal}=cleanup;
 const $=id=>root.getElementById(id);
-root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=ab2">
+root.innerHTML=`<link rel="stylesheet" href="./arsenal.css?v=title1">
 <section id="overview">
 <div class="window-row" id="window" hidden><label for="period">Performance window</label><select id="period"></select></div>
 <p id="scope" role="status"></p>
 <div id="module">
-<div class="heading">
-<h2>Arsenal</h2>
+<div class="heading${sandbox?' sandboxHeading':''}">
+${sandbox?`<div id="arsenalInfo">
+<div class="arsenalTitle"><bdi id="arsenalName" role="heading" aria-level="2"></bdi>
+<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div>
+<span id="arsenalMeta"></span>
+<select id="arsenalSwitch" aria-label="Switch arsenal" hidden></select>
+</div>`:'<h2>Arsenal</h2>'}
 <div class="segments" role="group" aria-label="Movement view">
 <button type="button" aria-pressed="false" id="flat">2D Movement</button><button type="button" aria-pressed="true" id="three">3D Arsenal</button><button type="button" aria-pressed="false" id="tunneling">Pitch Tunneling</button>
 ${sandbox?'<button type="button" id="simulateAB" aria-pressed="false" title="Set up an at-bat with this arsenal">Simulate AB</button>':''}
@@ -2222,19 +2227,32 @@ function refresh(){
   'No pitches have usable velocity, IVB and horizontal break in this window.';
  setPitches(data);
 }
+function renameArsenal(name){
+ $('arsenalName').textContent=name.trim()||'Untitled arsenal';
+}
 function refreshSandbox(draft){
  if(!sandbox||!active())return;
+ const switching=draft!==sandbox.draft;
  const data=sandboxData(draft);
  sandbox.draft=draft;
+ renameArsenal(draft.name);
+ const count=draft.pitches.length;
+ $('arsenalMeta').textContent=draft.hand+'HP · '+count+(count===1?' pitch':' pitches')+' · '+
+  (draft.mound===60.5?'60 ft 6 in':draft.mound+' ft');
+ // Keys like p1 are local to one draft. Never carry a solo selection,
+ // tunnel lineup or simulated at-bat across a library switch.
+ if(switching){
+  pair=[];slot=0;compareSlots=[0,1];focusedPitch=draft.pitches[0].key;
+ }
  mound=draft.mound;rubber=mound-PLATE_FT;
  manualAim=!!draft.aim;
  Object.assign(aim,draft.aim||{x:0,y:0});
- setPitches(data);
+ setPitches(data,switching);
 }
-function setPitches(data){
+function setPitches(data,switching=false){
  stop();
  const previous=pitches,oldHand=hand;
- const editing=sandbox&&previous.length>0;
+ const editing=sandbox&&!switching&&previous.length>0;
  data.mound=mound;
  for(const p of data.pitches)p.release.mound=mound;
  ({pitches,hand,releaseX,releaseY}=data);
@@ -2261,7 +2279,7 @@ function setPitches(data){
  phase=1.2;
  if(!current.length){paths=[];$('choices').replaceChildren();$('plot').replaceChildren();return}
  if(mode!=='free'&&(!editing||oldHand!==hand))usePreset(mode);
- activeView();choices();displayMode(flat,tunneling);
+ activeView();choices();displayMode(flat,tunneling,switching&&atBat?randomAtBat(pitches):null);
 }
 $('period').onchange=()=>{
  if(!active()||!player?._periodView)return;
@@ -2303,7 +2321,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();paint()}},{signal});
 if(sandbox)refreshSandbox(sandbox.draft);else refresh();
 document.fonts.ready.then(()=>{if(!signal.aborted&&active())paint()});
-return {update:refreshSandbox,focusPitch(key){
+return {update:refreshSandbox,rename:renameArsenal,selector:$('arsenalSwitch'),focusPitch(key){
  if(key===focusedPitch)return;
  focusedPitch=key;
  if(!flat&&paths.length)paint();

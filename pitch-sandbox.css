@@ -59,8 +59,7 @@ details .fields{grid-template-columns:repeat(4,minmax(0,1fr));margin-block:6px 9
 .heading{display:grid;align-items:center;grid-template-columns:auto auto;gap:0 12px}
 .heading p{grid-column:1/-1}
 #toggle{background:none;justify-self:end;font-size:12px;color:var(--teal);height:30px}
-#summary,.compact #privacy,.compact .library,.compact .foot p:first-child{display:none}
-.compact #summary{display:block;overflow-wrap:anywhere}
+.compact #privacy,.compact .library,.compact .foot p:first-child{display:none}
 .compact .heading{width:100%;grid-template-columns:minmax(0,1fr) auto}
 .compact .foot{margin:4px 0 0}
 .compact #toggle{background:#13727c;color:white}

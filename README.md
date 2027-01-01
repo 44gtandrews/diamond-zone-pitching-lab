@@ -2,6 +2,8 @@
 
 Approved admins and pitching coaches can open **Pitch Sandbox** from the top navigation or [open the sandbox directly](https://dzpitchingportal.app/?view=sandbox). Each account has its own library. **Save arsenal** updates the current arsenal. **Save a copy** creates an independent variant. The most recently saved arsenal opens first.
 
+The viewer shows the active arsenal name, throwing hand, pitch count and mound distance. Tap the name to switch between saved arsenals, even in full screen. The current view stays open. Switching in **Simulate AB** prepares a new at-bat and waits for **Play**.
+
 New arsenals open empty. Choose **+ Add pitch** to begin. **More inputs** starts blank for each added pitch. Duplicating a pitch copies its inputs. Each saved arsenal supports 1–10 pitches, including multiple versions of the same pitch type. The sandbox uses the profile Arsenal renderer and solver. HB and IVB are in inches. Release dimensions and plate measurements are in feet. Horizontal measurements are positive to the pitcher's right. Switching hands mirrors horizontal inputs and targets.
 
 Choose a mode for each pitch. To compare designs, duplicate a pitch, switch the copy to **Spin Mode**, change one input and play both together.

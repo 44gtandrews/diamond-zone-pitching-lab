@@ -203,7 +203,7 @@ function mountEditor(state,active,store,saved){
    '<input type="number" id="'+key+'" min="'+min+'" max="'+max+'" step="any" '+
    (optional?'placeholder="—"':'required')+'></label>').join('');
  }
- editor.innerHTML=`<link rel="stylesheet" href="./pitch-sandbox.css?v=spin2">
+ editor.innerHTML=`<link rel="stylesheet" href="./pitch-sandbox.css?v=title1">
  <form autocomplete="off" novalidate>
  <fieldset id="controls">
   <header>
@@ -211,7 +211,6 @@ function mountEditor(state,active,store,saved){
     <h1>Pitch Sandbox</h1>
     <button id="toggle" type="button" aria-expanded="true" aria-controls="builder">Hide editor</button>
     <p id="privacy">Private to your account. Player profiles stay unchanged.</p>
-    <p id="summary"></p>
    </div>
    <div class="library"><label>My arsenals<select id="saved"></select></label>
     <button id="new" type="button">New arsenal</button></div>
@@ -283,8 +282,6 @@ function mountEditor(state,active,store,saved){
   $('controls').classList.toggle('compact',hide);
   $('toggle').setAttribute('aria-expanded',String(!hide));
   $('toggle').textContent=hide?'Edit pitches':'Hide editor';
-  $('summary').textContent=draft.name+' · '+draft.hand+'HP · '+draft.mound+' ft · '+
-   draft.pitches.length+(draft.pitches.length===1?' pitch':' pitches');
  };
  function result(message,error=false){
   $('result').textContent=message;
@@ -300,11 +297,20 @@ function mountEditor(state,active,store,saved){
   form.reportValidity();return false;
  }
  function updateSaved(){
-  const menu=$('saved');
-  menu.replaceChildren(...saved.map(item=>new Option(item.draft.name,item.id)));
-  if(!current)menu.prepend(new Option('Unsaved arsenal',''));
-  menu.value=current?.id||'';
-  menu.disabled=!saved.length;
+  const selector=state.viewer?.selector;
+  for(const menu of [$('saved'),selector]){
+   if(!menu)continue;
+   menu.replaceChildren(...saved.map(item=>new Option(item.draft.name,item.id)));
+   if(!current)menu.prepend(new Option('Unsaved arsenal',''));
+   menu.value=current?.id||'';
+   menu.disabled=menu.length<2;
+   if(menu===selector)menu.hidden=menu.disabled;
+   menu.onchange=()=>{
+    const record=saved.find(item=>item.id===menu.value);
+    if(record&&active()&&!busy&&(!state.dirty||window.confirm('Switch arsenals and discard unsaved changes?')))load(record);
+    else menu.value=current?.id||'';
+   };
+  }
   $('copy').disabled=$('delete').disabled=!current;
  }
  function renderTabs(){
@@ -369,21 +375,26 @@ function mountEditor(state,active,store,saved){
  };
  function load(record){
   cancelAnimationFrame(frame);
-  state.viewer?.dispose();state.viewer=null;stage.replaceChildren();
+  if(!record){
+   state.viewer?.dispose();state.viewer=null;stage.replaceChildren();
+  }
   current=record||null;
   draft=current?cleanArsenal(current.draft):starter();
   index=0;state.dirty=false;
   $('name').value=draft.name;$('hand').value=draft.hand;$('mound').value=draft.mound;
   $('advanced').open=false;
-  updateSaved();showPitch();
+  if(state.viewer)state.viewer.update(draft);
+  showPitch();
   result(current?'Saved':'');
-  if(selected())mountViewer();
+  if(selected()&&!state.viewer)mountViewer();
+  else updateSaved();
  }
  function mountViewer(){
   state.viewer=window.DZ_ARSENAL.mountSandbox(stage,active,draft,change=>{
    if(!active()||busy)return;
    Object.assign(draft,change);dirty();
   });
+  updateSaved();
  }
  function preview(){
   dirty();
@@ -398,6 +409,7 @@ function mountEditor(state,active,store,saved){
   const el=e.target;
   if(el.tagName!=='INPUT')return;
   dirty();
+  if(el.id==='name')state.viewer?.rename(el.value);
   if(!el.validity.valid){result('Check highlighted fields before saving.',true);return;}
   if(el.id==='name'){draft.name=el.value;return;}
   if(el.id==='tiltSlider'){
@@ -445,11 +457,6 @@ function mountEditor(state,active,store,saved){
   showPitch();preview();
  };
  $('new').onclick=()=>{if(confirmExit()){load(null);$('name').select();}};
- $('saved').onchange=()=>{
-  const record=saved.find(item=>item.id===$('saved').value);
-  if(record&&confirmExit())load(record);
-  else $('saved').value=current?.id||'';
- };
  async function write(action){
   if(!active()||busy)return;
   const removing=action==='delete',copy=action==='copy';
@@ -470,6 +477,7 @@ function mountEditor(state,active,store,saved){
    else{
     saved.unshift(record);current=record;
     draft.name=data.name;$('name').value=data.name;
+    state.viewer.rename(data.name);
     updateSaved();state.dirty=false;result(copy?'Copy saved':'Saved');
    }
   }catch(err){

@@ -361,18 +361,32 @@ button.slot{border-radius:50%;width:32px;height:32px;flex:none;padding:0;font-we
  #abPanel .row,#abPanel .soft{grid-column:1/-1}
  #abMap{height:184px}
 }
-@media(max-width:640px){
- #module .heading .segments:has(#simulateAB){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;min-width:0}
- #module .heading .segments:has(#simulateAB) button{white-space:normal;padding:6px 2px;font-size:12px}
- #module .heading:has(#simulateAB){gap:6px}
-}
 @media(max-width:460px){
  #abPanel{padding:10px;gap:8px}
  #abLog li{gap:0 5px;padding:5px 0;min-height:46px;line-height:1.3}
  #abLog strong{font-size:11px}
  #abChart .caption{font-size:9px}
 }
-@media(max-width:435px){
- #module .heading .segments:has(#simulateAB){grid-template-columns:1fr 1fr}
- #module .heading .segments:has(#simulateAB) button{min-height:34px}
+
+/* Keep the active name and saved-arsenal picker in the fullscreen element. */
+#module .sandboxHeading{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center}
+#arsenalInfo{position:relative;min-width:0;width:fit-content;max-width:100%;min-height:44px;display:grid;align-content:center;gap:3px;border-radius:6px}
+.arsenalTitle{display:flex;align-items:center;gap:8px;min-width:0}
+#arsenalName{font:700 21px/1.2 Inter,system-ui,sans-serif;letter-spacing:-.35px;color:#f3fafc;overflow-wrap:anywhere}
+.arsenalTitle svg{flex:none;color:var(--teal)}
+#arsenalMeta{font-size:12px;line-height:1.3;font-weight:550;color:var(--muted)}
+#arsenalSwitch{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
+#arsenalInfo:has(#arsenalSwitch[hidden]) svg{display:none}
+#arsenalInfo:focus-within{outline:2px solid var(--teal);outline-offset:4px}
+#arsenalInfo:has(#arsenalSwitch:hover) #arsenalName{color:var(--teal)}
+#module .sandboxHeading #expand{min-width:42px;min-height:42px}
+@media(max-width:980px){
+ #module .sandboxHeading{grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;margin-bottom:10px}
+ #module .sandboxHeading #expand{grid-area:1/2}
+ #module .sandboxHeading .segments{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}
+ #module .sandboxHeading .segments button{min-height:40px;padding:6px 3px;white-space:normal;font-size:13px;line-height:1.25}
+ #arsenalName{font-size:19px}
+}
+@media(max-width:525px){
+ #module .sandboxHeading .segments{grid-template-columns:1fr 1fr}
 }
